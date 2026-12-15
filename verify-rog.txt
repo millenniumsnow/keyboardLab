@@ -1,0 +1,1 @@
+{"synthetic":true,"device":"ROG 魔导士 ACE 75 HE","plot":164,"peaks":[3.5,3.5,3.5,3.5],"motion":32,"ad":true,"ws":true,"report":true,"csv":true,"guide":true}

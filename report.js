@@ -56,6 +56,7 @@ function renderReport(){
 function exportCsv(s){
   if(!s?.samples&&!s?.events)return;
   const device=s.demo?'demo':s.config.name.replace(/[^A-Za-z0-9 _-]/g,'');
+  if(s.config.rog){downloadCsv(rogCsv(s,device),'keyboardLab-ROG.csv');return}
   const digits=s.config.digital?0:3,unit=s.config.digital?'state':'mm';
   const cols=channels.map(k=>k.toUpperCase()+'_'+unit).join(',');
   const values=p=>channels.map(k=>p[k]?.toFixed(digits)??'').join(',');
@@ -74,6 +75,7 @@ document.addEventListener('click',e=>{
   if(!b)return;
   if(b.classList.contains('hub')){
     if(capture){toast('请结束测试后再修改键盘设置');return}
+    if(config?.rog&&page==='live'){send('gear');return}
     if(bridge)send('hub');else window.open('https://hub.atk.pro/','_blank','noopener');
     return;
   }
@@ -116,7 +118,7 @@ document.addEventListener('click',e=>{
       });break;
   }
 });
-function plot(canvas,src,duration,travel,thresholds,replay,clickAt=null,digital=false){
+function plot(canvas,src,duration,travel,thresholds,replay,clickAt=null,digital=false,sparse=false){
   if(!canvas||canvas.clientWidth<=0||canvas.clientHeight<=0)return;
   const w=canvas.clientWidth,h=canvas.clientHeight,scale=devicePixelRatio||1;
   if(canvas.width!==Math.round(w*scale)||canvas.height!==Math.round(h*scale)){
@@ -153,7 +155,7 @@ function plot(canvas,src,duration,travel,thresholds,replay,clickAt=null,digital=
   let start=0;
   while(start<src.length-1&&src[start+1].t<t0)start++;
   const tracks=[['a','#6e58f2'],['d','#0bb6a4']];
-  if(src[0]?.w!==undefined&&(!replay||clickAt!==null))tracks.push(['w','#3181fa'],['s','#ee6387']);
+  if(sparse||src[0]?.w!==undefined&&(!replay||clickAt!==null))tracks.push(['w','#3181fa'],['s','#ee6387']);
   for(const [k,color] of tracks){
     const gradient=c.createLinearGradient(0,T,0,B);
     gradient.addColorStop(0,color+'36');gradient.addColorStop(1,color+'04');
@@ -164,8 +166,10 @@ function plot(canvas,src,duration,travel,thresholds,replay,clickAt=null,digital=
       path.lineTo(px,B);path.lineTo(first,B);path.closePath();c.fillStyle=gradient;c.fill(path);
     }
     for(let i=start;i<src.length;i++){
-      const s=src[i],x=toX(s.t),y=toY(s[k]);
-      if(!path||s.t-prev>70){
+      const s=src[i];
+      if(sparse&&!Number.isFinite(s[k]))continue;
+      const x=toX(s.t),y=toY(s[k]);
+      if(!path||s.t-prev>(sparse?35:70)){
         finish();path=new Path2D();path.moveTo(x,y);first=px=x;py=y;
       }else if(x-px>=.7||Math.abs(y-py)>.55||i===src.length-1){
         if(digital)path.lineTo(x,py);
@@ -174,7 +178,7 @@ function plot(canvas,src,duration,travel,thresholds,replay,clickAt=null,digital=
       prev=s.t;
     }
     finish();
-    if(path&&!replay){c.beginPath();c.arc(px,py,3.5,0,Math.PI*2);c.fillStyle=color;c.fill()}
+    if(path&&!replay&&(!sparse||t1-prev<=70)){c.beginPath();c.arc(px,py,3.5,0,Math.PI*2);c.fillStyle=color;c.fill()}
   }
   c.restore();
   for(const t of (clickAt!==null?[clickAt]:replay||game==='practice'?[]:frozen?frozenClicks:clickTimes)){
@@ -189,15 +193,22 @@ function plot(canvas,src,duration,travel,thresholds,replay,clickAt=null,digital=
     const ts=t0+(canvas.cx-L)/(R-L)*duration;
     let lo=start,hi=src.length-1;
     while(lo<hi){const mid=(lo+hi)>>1;if(src[mid].t<ts)lo=mid+1;else hi=mid}
+    if(sparse&&lo>start&&Math.abs(src[lo-1].t-ts)<Math.abs(src[lo].t-ts))lo--;
     const s=src[lo];
-    if(Math.abs(ts-s.t)>70)return;
+    if(Math.abs(ts-s.t)>(sparse?20:70))return;
     line(canvas.cx,T,canvas.cx,B,'#848da7',1,[4,3]);
-    tt.innerHTML=((s.t-(clickAt??(replay?0:t1)))/1000).toFixed(3)+' s'+tracks.map(([k])=>'<br>'+k.toUpperCase()+'　'+(digital?s[k]?'按下':'松开':s[k].toFixed(3)+' mm')).join('');
+    tt.innerHTML=((s.t-(clickAt??(replay?0:t1)))/1000).toFixed(3)+' s'+tracks.map(([k])=>'<br>'+k.toUpperCase()+'　'+(sparse?!Number.isFinite(s[k])?'—':mm(s[k])+' mm':digital?s[k]?'按下':'松开':s[k].toFixed(3)+' mm')).join('');
     tt.style.left=(canvas.cx>w-142?canvas.cx-135:canvas.cx+10)+'px';tt.hidden=false;
   }
 }
 function draw(){
   if(page==='live'){
+    if(config?.rog){
+      const t=(frozen||series).at(-1)?.t||0;
+      const data=(frozenRog||rogSeries).concat({t});
+      plot($('#chart'),data,seconds*1000,config.travel,[],false,null,false,true);
+      return;
+    }
     const thresholds=config&&!config.digital?channels.map(k=>config[k].actuation):[];
     plot($('#chart'),frozen||series,seconds*1000,config?.travel,thresholds,false,null,config?.digital);
   }else if(page==='report'&&selection?.result.motion)drawMotion();

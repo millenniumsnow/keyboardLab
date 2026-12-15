@@ -10,10 +10,10 @@ try {
         'lib/lucide-LICENSE','lib/Manrope-OFL.txt','lib/LICENSE.txt','lib/NOTICE.txt','LICENSE',
         'README.md','THIRD_PARTY.md','Devices.md','MOVEMENT.md','使用说明.txt','docs/live.jpg','docs/report.jpg')
     $source = $bin + @('.github/workflows/windows.yml','.gitattributes','.gitignore','build.ps1','package.ps1','test.ps1',
-        'app.manifest','App.cs','Hid.cs','Keyboard.cs','MouseInput.cs','PlayRecorder.cs','analysis.js','game-ui.js',
-        'app.js','icons.js','index.html','movement.js','motion-ui.js','play.js','report.js','style.css','art/switches.py',
+        'app.manifest','App.cs','Hid.cs','RogHid.cs','Keyboard.cs','MouseInput.cs','PlayRecorder.cs','analysis.js','game-ui.js',
+        'app.js','rog-ui.js','rog-analysis.js','icons.js','index.html','movement.js','motion-ui.js','play.js','report.js','style.css','art/switches.py',
         'assets/icon.ico','assets/manrope.woff2','tests/analysis.test.cjs','tests/movement.test.cjs','tests/play.test.cjs',
-        'tests/wasd.test.cjs','tests/recorder.cs','tests/devices.cs')
+        'tests/wasd.test.cjs','tests/recorder.cs','tests/devices.cs','tests/RogHidTests.cs','tests/rog.test.cjs')
     foreach ($key in 'W','A','S','D') {
         $source += @("assets/$($key)base.webp","assets/$($key)cap.webp")
     }

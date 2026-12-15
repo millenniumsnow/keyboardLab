@@ -6,3 +6,29 @@
 - 键帽渲染脚本通过 Windows 本机字体绘制单个按键字符，未分发该系统字体。程序不附带 Blender、Python、厂商驱动或固件。
 
 算法资料和设备支持依据分别列于 [MOVEMENT.md](MOVEMENT.md) 与 [Devices.md](Devices.md)。游戏、产品名称和商标属于各自权利人。
+
+## ROG 键程资料
+
+ROG 75 HE 适配参考 [Mavic-png/key](https://github.com/Mavic-png/key/tree/ad0e3fd7303a9a995d59e7fc2b658d27382a8f7e) 的 PROTOCOL.md 与 depth-live.py。下列 MIT 声明适用于该项目。keyboardLab 的实现按 GPL-3.0-only 分发。
+
+MIT License
+
+Copyright (c) 2026
+
+Permission is hereby granted, free of charge, to any person obtaining a copy
+of this software and associated documentation files (the "Software"), to deal
+in the Software without restriction, including without limitation the rights
+to use, copy, modify, merge, publish, distribute, sublicense, and/or sell
+copies of the Software, and to permit persons to whom the Software is
+furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all
+copies or substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR
+IMPLIED, INCLUDING BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY,
+FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE
+AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER
+LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
+SOFTWARE.

@@ -15,15 +15,15 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("keyboardLab")]
 [assembly: AssemblyProduct("keyboardLab")]
 [assembly: AssemblyDescription("WASD movement and click timing analysis")]
-[assembly: AssemblyVersion("2.0.0.0")]
-[assembly: AssemblyFileVersion("2.0.0.0")]
+[assembly: AssemblyVersion("2.1.0.0")]
+[assembly: AssemblyFileVersion("2.1.0.0")]
 
 namespace keyboardLab
 {
     internal static class Program
     {
-        internal static bool CheckDigital;
-        internal static string CheckFile {get{return CheckDigital?"verify-digital":"verify";}}
+        internal static bool CheckDigital, CheckRog;
+        internal static string CheckFile {get{return CheckRog?"verify-rog":CheckDigital?"verify-digital":"verify";}}
         internal static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern IntPtr LoadLibraryW(string path);
@@ -31,7 +31,8 @@ namespace keyboardLab
         [STAThread]
         static int Main(string[] args)
         {
-            bool verify = args.Length == 1 && (args[0] == "--verify" || args[0] == "--verify-digital");
+            bool verify = args.Length == 1 && (args[0] == "--verify" || args[0] == "--verify-digital" || args[0] == "--verify-rog");
+            CheckRog=verify && args[0]=="--verify-rog";
             CheckDigital=verify && args[0]=="--verify-digital";
             try {
                 AppDomain.CurrentDomain.AssemblyResolve += delegate(object sender, ResolveEventArgs ev) {
@@ -153,7 +154,11 @@ namespace keyboardLab
                 }
             };
             Resize += delegate {minimized=WindowState==FormWindowState.Minimized;};
-            FormClosing += delegate { Interlocked.Increment(ref generation); StopPlay(false);heartbeat.Stop(); };
+            FormClosing += delegate {
+                Interlocked.Increment(ref generation); StopPlay(false);heartbeat.Stop();
+                // Allow an outstanding ROG notification session to close before process exit.
+                if(lastWorker!=null) lastWorker.Join(1200);
+            };
             if (verify) {
                 heartbeat.Interval = 1000;
                 heartbeat.Tick += delegate { if (uptime.Elapsed.TotalSeconds > 18) Fail("自检超时"); };
@@ -187,14 +192,18 @@ namespace keyboardLab
                 break;
             case "finishPlay": StopPlay(true); break;
             case "cancelPlay": StopPlay(false); break;
-            case "connect": case "connect:digital":
+            case "connect": case "connect:digital": case "connect:rog":
                 StopPlay(false);
                 int id=Interlocked.Increment(ref generation);
                 var worker=new Thread(()=>Poll(id,cmd)){ IsBackground=true, Name="WASD" };
-                worker.Start(); break;
+                lastWorker=worker;worker.Start(); break;
             case "disconnect":
                 StopPlay(false);
                 Interlocked.Increment(ref generation);
+                break;
+            case "gear":
+                try {Process.Start("https://gearlink.asus.com/");}
+                catch {MessageBox.Show("请手动打开华硕 Gear Link。","keyboardLab");}
                 break;
             case "hub":
                 string hub=Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ProgramFiles),"ATK HUB","ATK HUB.exe");
@@ -234,11 +243,14 @@ namespace keyboardLab
             })); } catch(InvalidOperationException) {}
         }
 
-        static IKeyboard OpenKeyboard(string device) {
-            if(Program.CheckDigital || device=="connect:digital") return new DigitalKeyboard();
-            return FuzzyHid.Open();
+        static object RogConfig(bool subscribed) {
+            // Model bounds only. The notification report contains no AP/RT settings.
+            return new {name="ROG 魔导士 ACE 75 HE",rog=true,digital=true,wasd=true,
+                experimental=true, subscribed, travel=3.5,step=.01,rtStep=.01,
+                actMin=.10,actMax=3.50,rtMin=.01,rtMax=2.50};
         }
         readonly object readerLock=new object();
+        Thread lastWorker;
         void Poll(int id,string device) {
             lock(readerLock) {
                 if(id==Generation) ReadKeyboard(id,device);
@@ -247,32 +259,57 @@ namespace keyboardLab
         void ReadKeyboard(int id,string device) {
             var json = new JavaScriptSerializer();
             try {
-                using(var keyboard = OpenKeyboard(device)) {
-                    var config=keyboard.GetConfig();
+                if(Program.CheckRog) {
+                    Send(id,json.Serialize(new {type="config",config=RogConfig(true),verify,syntheticRog=true}));
+                    return;
+                }
+                bool isRog=device=="connect:rog";
+                bool digital=Program.CheckDigital || device=="connect:digital" || isRog;
+                using(var keyboard = digital ? (IKeyboard)new DigitalKeyboard() : FuzzyHid.Open())
+                using(var rog = isRog ? RogHid.Open() : null) {
+                    var config=isRog ? RogConfig(rog.Subscribed) : keyboard.GetConfig();
                     long start=Stopwatch.GetTimestamp();
                     if(id!=Generation)return;
                     Interlocked.Exchange(ref sessionOrigin,start);
                     Send(id,json.Serialize(new {type="config",config,verify}));
                     var buffer=new StringBuilder(768);
-                    long last=0,status=0;
+                    var depths=new StringBuilder(256);
+                    long last=0,status=0,lastDepth=0,lastRefresh=0;
                     while(id==Generation) {
                         int a,d,w,s;
                         keyboard.ReadDepth(out a,out d,out w,out s);
                         long now=Stopwatch.GetTimestamp();
                         long us=(long)((now-start)*(1000000.0/Stopwatch.Frequency));
                         var live=recorder;
+                        if(isRog) {
+                            // Separate event timestamps. Never turn a digital sample or a
+                            // repeated cached value into a travel measurement.
+                            int key, microns;
+                            for(int i=0;i<32 && rog.TryRead(out key,out microns);i++) {
+                                long arrived=Stopwatch.GetTimestamp();
+                                lastDepth=(long)((arrived-start)*(1000000.0/Stopwatch.Frequency));
+                                if(live!=null)live.AddDepth(arrived,key,microns);
+                                if(depths.Length>0)depths.Append(',');
+                                depths.Append(lastDepth).Append(',').Append(key).Append(',').Append(microns);
+                            }
+                            if(rog.Subscribed && (a|d|w|s)!=0 && us-lastDepth>1500000 && us-lastRefresh>=5000000) {
+                                lastRefresh=us;
+                                rog.Refresh();
+                            }
+                        }
                         if(live!=null){
                             live.Add(now,a,d,w,s);
                             if(us-status>240000 && !minimized){
                                 status=us;
                                 Send(id,json.Serialize(live.Progress(now)));
                             }
-                            if(minimized){buffer.Clear();last=us;continue;}
+                            if(minimized){buffer.Clear();depths.Clear();last=us;continue;}
                         }
                         if(buffer.Length>0) buffer.Append(',');
                         buffer.Append(us).Append(',').Append(a).Append(',').Append(d).Append(',').Append(w).Append(',').Append(s);
                         if(us-last>=16500) {
-                            Send(id,"{\"type\":\"samples\",\"values\":["+buffer+"]}");
+                            Send(id,"{\"type\":\"samples\",\"values\":["+buffer+"],\"depths\":["+depths+"]}");
+                            depths.Clear();
                             buffer.Clear(); last=us;
                         }
                     }

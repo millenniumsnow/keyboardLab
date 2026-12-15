@@ -65,13 +65,13 @@ $('#dialog-body').addEventListener('click',e=>{
 $('#device').onclick=()=>{
   const cmd=(action,ic,label)=>'<button data-value="'+action+'">'+icon(ic)+label+'</button>';
   showMenu($('#device'),'<div class="info"><b>'+(source==='demo'?'示例数据':connected?esc(config.name)+' · 已连接':'未连接')+'</b><br><small>'+
-    (config?.digital?'通用开关模式 · 无模拟键程':config?'全行程 '+mm(config.travel)+' mm　步进 '+mm(config.step)+' mm<br>上下死区 '+mm(config.top)+' / '+mm(config.bottom)+' mm':'需要 USB 连接')+'</small></div>'+
-    (bridge?cmd('connect','RefreshCw','ATK / Fuzzy · 读取键程')+cmd('digital','Keyboard','通用 WASD · 所有键盘'):'')+
+    (config?.rog?'实验适配 · 单键上报 · 0.01 mm':config?.digital?'通用开关模式 · 无模拟键程':config?'全行程 '+mm(config.travel)+' mm　步进 '+mm(config.step)+' mm<br>上下死区 '+mm(config.top)+' / '+mm(config.bottom)+' mm':'需要 USB 连接')+'</small></div>'+
+    (bridge?cmd('connect','RefreshCw','ATK / Fuzzy · 读取键程')+cmd('rog','AudioLines','ROG 魔导士 75 HE · 实验')+cmd('digital','Keyboard','通用 WASD · 所有键盘'):'')+
     (connected?cmd('stop','Power',source==='demo'?'退出示例':'断开监测'):'')+
     (source!=='demo'?cmd('demo','CirclePlay','体验示例数据'):''),value=>{
       if(capture||checking){toast('请先结束本次测试');return}
       if(value==='demo')startDemo();
-      else if(value==='connect'||value==='digital'){deviceMode=value;connect()}
+      else if(['connect','digital','rog'].includes(value)){deviceMode=value;connect()}
       else if(value==='stop'&&source==='demo'&&bridge)connect();
       else {disconnect();go('live');warn(bridge?'已断开监测。':'请运行 keyboardLab.exe 连接真实键盘。')}
     });
@@ -79,21 +79,24 @@ $('#device').onclick=()=>{
 let deviceMode='connect';
 const channels=['a','d','w','s'];
 function showTable(cfg){
-  const digital=!!cfg?.digital;
+  const rog=!!cfg?.rog,digital=!!cfg?.digital&&!rog;
+  $('#live').classList.toggle('rog',rog);
+  $('.frequency').title=rog?'最近一秒内实际收到的 WASD 键程报告数，静止时可能为零':digital?'每秒四键状态采样数':'每秒实际收到的有效深度样本数';
+  $('.settings .hub').innerHTML=(rog?'Gear Link':'ATK HUB')+icon('ExternalLink');
   $('#live').classList.toggle('digital',digital);
   $('.monitor h2').innerHTML=icon('AudioLines')+(digital?'实时按键':'实时键程');
   $('.chart h2').innerHTML=icon('ChartSpline')+(digital?'按键状态':'键程曲线');
-  $('.settings h2').innerHTML=icon('Settings2')+(digital?'通用开关模式':'触发设置');
+  $('.settings h2').innerHTML=icon('Settings2')+(rog?'键程信号':digital?'通用开关模式':'触发设置');
   $('.settings .hub').hidden=digital;
-  $('#live-table').innerHTML=digital?'<div class="digital-help">读取 Windows 的 W、A、S、D 按下和松开状态。可回放移动速度和左键时序。<br>当前模式没有模拟深度，无法推荐触发行程或 RT。</div>':
+  $('#live-table').innerHTML=rog?rogTable():digital?'<div class="digital-help">读取 Windows 的 W、A、S、D 按下和松开状态。可回放移动速度和左键时序。<br>当前模式没有模拟深度，无法推荐触发行程或 RT。</div>':
     '<div class="table-row"><span>当前 · mm</span>'+channels.map(k=>'<span><b class="pill k-'+k+'">'+k.toUpperCase()+'</b></span>').join('')+'</div>'+
     params.map(([key,name,ic])=>'<div class="table-row"><span class="keylabel">'+icon(ic)+name+'</span>'+channels.map(k=>'<strong>'+(!cfg?.[k]?'—':key!=='actuation'&&!cfg[k].on?'关闭':mm(cfg[k][key]))+'</strong>').join('')+'</div>').join('');
-  $('#travel-info').textContent=digital?'Windows · 仅四键开关状态':cfg?(cfg.experimental?'实验适配　':'')+(cfg.travelEstimated?'估计':'')+'全行程 '+mm(cfg.travel)+' mm　 /　上、下死区 '+mm(cfg.top)+'、'+mm(cfg.bottom)+' mm':'';
+  $('#travel-info').textContent=rog?'实验适配　·　全行程 3.50 mm　·　'+(cfg.subscribed?'已请求临时键程通知':'仅监听现有通知'):digital?'Windows · 仅四键开关状态':cfg?(cfg.experimental?'实验适配　':'')+(cfg.travelEstimated?'估计':'')+'全行程 '+mm(cfg.travel)+' mm　 /　上、下死区 '+mm(cfg.top)+'、'+mm(cfg.bottom)+' mm':'';
   $('#threshold').textContent='首次触发';
-  $('#threshold').hidden=digital;
+  $('#threshold').hidden=digital||rog;
 }
 function warn(text){
-  $('#notice').hidden=!text;$('#notice span').textContent=text;$('#retry').hidden=!bridge||!text;$('#fallback').hidden=!bridge||deviceMode==='digital'||!text;
+  $('#try-rog').hidden=!bridge||deviceMode==='rog'||!text;$('#notice').hidden=!text;$('#notice span').textContent=text;$('#retry').hidden=!bridge||!text;$('#fallback').hidden=!bridge||deviceMode==='digital'||!text;
 }
 function setHint(text,link=false){
   $('#hint span').textContent=text;
@@ -102,13 +105,13 @@ function setHint(text,link=false){
 function resetRun(){
   updateGame();
   $('#run').classList.remove('running');$('#run').innerHTML=icon('Play')+'<span>'+(game==='practice'?'开始测试':'开始采集')+'</span>';
-  $('#run').disabled=!connected||checking;$('#pref').disabled=!!config?.digital;
-  setHint(config?.digital?'采集结束后，查看每次点击时的模拟速度。':game==='practice'?'完成测试后，查看适合你的触发行程。':'采集结束后，查看时序对比与键程建议。');
+  $('#run').disabled=!connected||checking;$('#pref').disabled=!!config?.digital&&!config?.rog;
+  setHint(config?.rog?'请逐个按 WASD 检查键程。移速按 Windows 四键状态估算。':config?.digital?'采集结束后，查看每次点击时的模拟速度。':game==='practice'?'完成测试后，查看适合你的触发行程。':'采集结束后，查看时序对比与键程建议。');
 }
 function disconnect(){
   awaitingStart=false;
   clickTimes=[];pendingClicks=[];
-  clearInterval(demoTimer);
+  clearInterval(demoTimer);clearRog();
   if(source==='real')send('disconnect');
   connected=false;source='idle';config=null;series=[];capture=null;
   $('#pref').hidden=false;
@@ -116,15 +119,17 @@ function disconnect(){
   setFrozen(false);showTable(null);resetRun();keys(0,0);draw();
 }
 function connect(){
-  disconnect();source='real';$('#dname').textContent='连接中';warn('');send(deviceMode==='digital'?'connect:digital':'connect')
+  disconnect();source='real';$('#dname').textContent='连接中';warn('');send(deviceMode==='rog'?'connect:rog':deviceMode==='digital'?'connect:digital':'connect')
 }
+$('#try-rog').onclick=()=>{deviceMode='rog';connect()};
 $('#retry').onclick=connect;
 $('#fallback').onclick=()=>{deviceMode='digital';connect()};
 function ready(cfg){
   config=cfg;connected=true;
+  if(cfg.rog)deviceMode="rog";
   if(cfg.digital&&game==='practice')game='cs2';
   showTable(cfg);
-  $('#pref').hidden=!!cfg.digital;
+  $('#pref').hidden=!!cfg.digital&&!cfg.rog;
   $('#device').className='device '+(source==='real'?'online':'demo');
   $('#dname').textContent=source==='real'?cfg.name:'示例模式';
   lastRate=0;lastCount=0;resetRun();warn('');draw();
@@ -140,16 +145,17 @@ function keys(a,d,w=0,s=0){
     p.label.textContent=connected?config.digital?x?'按下':'松开':x.toFixed(2):'—';
   });
 }
-function feed(batch){
+function feed(batch,reports=[]){
   if(!connected||!batch.length)return;
   const cur=batch.at(-1),t=cur.t;
   if(series.length && batch[0].t-series.at(-1).t>250){
     lastCount=0;lastRate=batch[0].t;$('#rate').textContent='— Hz';
   }
   series.push(...batch);lastCount+=batch.length;
+  if(config.rog)feedRog(cur,reports);
   if(t-lastRate>=800){
     const rate=Math.round(1000*lastCount/(t-lastRate));
-    $('#rate').textContent=(source==='demo'?'模拟 · ':'')+rate+' Hz';
+    if(!config.rog)$('#rate').textContent=(source==='demo'?'模拟 · ':'')+rate+' Hz';
     if(verify){
       verify=false;
       const status={rate,config,samples:series.length,labels:$('#live-table').innerText};
@@ -194,7 +200,7 @@ function feed(batch){
     lastRate=t;lastCount=0;
   }
   if(series[0].t<t-12000)series=series.filter(s=>s.t>=t-10500);
-  if(page==='live'){keys(cur.a,cur.d,cur.w,cur.s);if(!frozen)draw()}
+  if(page==='live'){if(!config.rog)keys(cur.a,cur.d,cur.w,cur.s);if(!frozen)draw()}
   if(!capture)return;
   if(capture.game){if(capture.demo)simulateClicks(batch);return}
   const cap=capture;
@@ -213,7 +219,8 @@ bridge?.addEventListener('message',e=>{
   const data=e.data;
   if(data.type.startsWith('play')){onPlay(data);return}
   if(data.type==='config'){
-    verify=data.verify;ready(data.config);
+    verify=data.verify&&!data.syntheticRog;ready(data.config);
+    if(data.syntheticRog){verifyRog();return}
     if(awaitingStart){awaitingStart=false;beginCapture()}
   }
   if(data.type==='error'){
@@ -224,7 +231,7 @@ bridge?.addEventListener('message',e=>{
   if(data.type==='samples'){
     const values=data.values,b=[];
     for(let i=0;i<values.length;i+=5)b.push({t:values[i]/1000,a:values[i+1]/1000,d:values[i+2]/1000,w:values[i+3]/1000,s:values[i+4]/1000});
-    feed(b);
+    feed(b,decodeDepths(data.depths));
   }
 });
 function startDemo(){
@@ -258,7 +265,7 @@ function startTest(){
   if(source==='real'){
     connect();
     awaitingStart=true;
-    $('#run span').textContent='读取配置…';
+    $('#run span').textContent=deviceMode==='rog'?'连接设备…':'读取配置…';
     return;
   }
   beginCapture();
@@ -301,7 +308,7 @@ function runAnalysis(test,m,callback){
   const data=test.game?test.events:test.samples;
   const backup=()=>{try{if(id===recomputeId)callback(engine.analyze(data,options(test,m)))}catch(e){checking=false;resetRun();toast('分析失败，请重新采样')}};
   // Worker source is injected by build.ps1. Plain-file previews run synchronously.
-  const src=test.game?$('#motion-engine').textContent+'\n'+$('#game-engine').textContent:$('#engine').textContent;
+  const src=test.game?$('#motion-engine').textContent+'\n'+$('#rog-engine').textContent+'\n'+$('#game-engine').textContent:$('#engine').textContent;
   if(!src.trim()){setTimeout(backup,20);return}
   let worker,url;
   try {
@@ -319,6 +326,7 @@ function storeRecords(){
 function setFrozen(freeze){
   frozen=freeze?series.slice():null;
   frozenClicks=freeze?clickTimes.slice():[];
+  frozenRog=freeze?rogSeries.slice():null;
   const el=$('#pause');el.title=freeze?'继续曲线':'暂停曲线';
   el.setAttribute('aria-label',el.title);el.innerHTML=icon(freeze?'Play':'Pause');
   $('.cursor-info').hidden=true;draw();

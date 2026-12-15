@@ -14,6 +14,12 @@ namespace keyboardLab
         {
             public long T; public int A, D, W, S;
         }
+        struct DepthFrame
+        {
+            public long T; public int Key, Microns;
+        }
+        readonly Queue<DepthFrame> depthRing=new Queue<DepthFrame>();
+        readonly Queue<long[]> savedDepths=new Queue<long[]>();
         const int Pre=650000, Post=280000;
         const int Capacity=240;
         readonly Queue<Frame> ring=new Queue<Frame>();
@@ -88,12 +94,24 @@ namespace keyboardLab
                 pending.Enqueue(us);
             }
         }
+        // ROG sends one key per report. Keep actual events independent of
+        // the regular four-key sampling clock even when no reports arrive.
+        public void AddDepth(long ticks,int key,int microns)
+        {
+            if((key!='A' && key!='D' && key!='W' && key!='S') || microns<0 || microns>3500) return;
+            long us=Microseconds(ticks);
+            lock(sync) {
+                while(depthRing.Count>=1024)depthRing.Dequeue();
+                depthRing.Enqueue(new DepthFrame{T=us,Key=key,Microns=microns});
+            }
+        }
         public void Add(long ticks,int a,int d,int w,int s)
         {
             long us=Microseconds(ticks);
             lock(sync) {
                 ring.Enqueue(new Frame{T=us,A=a,D=d,W=w,S=s});
                 while(ring.Count>0 && ring.Peek().T<us-Pre-Post-200000)ring.Dequeue();
+                while(depthRing.Count>0 && depthRing.Peek().T<us-Pre-Post-200000)depthRing.Dequeue();
                 while(pending.Count>0 && us-pending.Peek()>=Post)Extract(pending.Dequeue());
             }
         }
@@ -106,8 +124,15 @@ namespace keyboardLab
                 data.Add(relative);data.Add(f.A);data.Add(f.D);data.Add(f.W);data.Add(f.S);
             }
             if(data.Count<61)return;
-            if(saved.Count==Capacity)saved.Dequeue();
+            var reports=new List<long>();
+            foreach(DepthFrame f in depthRing) {
+                long relative=f.T-t;
+                if(relative < -Pre || relative>Post)continue;
+                reports.Add(relative);reports.Add(f.Key);reports.Add(f.Microns);
+            }
+            if(saved.Count==Capacity){saved.Dequeue();savedDepths.Dequeue();}
             saved.Enqueue(data.ToArray());
+            savedDepths.Enqueue(reports.ToArray());
         }
         public object Progress(long ticks)
         {
@@ -122,7 +147,7 @@ namespace keyboardLab
         {
             lock(sync){
                 while(pending.Count>0)Extract(pending.Dequeue());
-                return new {type="playFinished",duration=(ticks-origin)*1000L/Stopwatch.Frequency,clicks=firstClicks,windows=saved.ToArray()};
+                return new {type="playFinished",duration=(ticks-origin)*1000L/Stopwatch.Frequency,clicks=firstClicks,windows=saved.ToArray(),depths=savedDepths.ToArray()};
             }
         }
     }

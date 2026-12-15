@@ -23,7 +23,7 @@
   </div>
 </header>
 <main class="wrap">
-  <aside id="notice" hidden><i data-i="CircleAlert"></i><span></span><button id="retry">重新连接</button><button id="fallback">使用通用 WASD</button></aside>
+  <aside id="notice" hidden><i data-i="CircleAlert"></i><span></span><button id="try-rog" hidden>连接 ROG 75 HE</button><button id="retry">重新连接</button><button id="fallback">使用通用 WASD</button></aside>
   <section id="live">
     <div class="headline">
       <div><h1 id="live-title">实战急停分析</h1><p id="instruction">开始采集后切回游戏，记录横移松键和鼠标左键的时序。</p></div>
@@ -88,7 +88,7 @@
       </div>
       <div class="plot"><canvas id="chart"></canvas><div class="cursor-info" hidden></div></div>
     </article>
-    <footer><span><i data-i="ShieldCheck"></i>只读监测 · 数据仅保存在本机</span><span id="travel-info"></span></footer>
+    <footer><span><i data-i="ShieldCheck"></i>不改键盘设置 · 数据仅保存在本机</span><span id="travel-info"></span></footer>
   </section>
   <section id="report" hidden></section>
   <section id="history" hidden></section>
@@ -99,7 +99,9 @@
 <script src="icons.js"></script>
 <script id="engine" src="analysis.js"></script>
 <script id="motion-engine" src="movement.js"></script>
+<script id="rog-engine" src="rog-analysis.js"></script>
 <script id="game-engine" src="play.js"></script>
+<script src="rog-ui.js"></script>
 <script src="app.js"></script>
 <script src="game-ui.js"></script>
 <script src="motion-ui.js"></script>

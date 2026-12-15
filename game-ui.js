@@ -22,7 +22,7 @@ $('#game').onclick=()=>{
   const html=Object.keys(games).map((v,i)=>'<button data-value="'+v+'" class="'+(v===game?'chosen':'')+'">'+
     icon(['Crosshair','Target','Keyboard'][i])+'<div>'+games[v]+'<span>'+['反向急停 · 鼠标左键','松键急停 · 鼠标左键','仅测键盘 · 交替按 A 和 D'][i]+'</span></div>'+(game===v?icon('Check'):'')+'</button>').join('');
   showMenu($('#game'),html,v=>{
-    if(config?.digital&&v==='practice'){toast('换向练习需要模拟键程，请选择实战模式');return}
+    if(config?.digital&&v==='practice'){toast(config.rog?'ROG 为单键上报，请用实战模式采集':'换向练习需要模拟键程，请选择实战模式');return}
     game=v;scopeAll=false;clickTimes=[];pendingClicks=[];
     try{localStorage.setItem('fuzzy.game',v)}catch{}
     resetRun();draw();
@@ -35,7 +35,7 @@ $('#scope').onclick=()=>{
 function gameHelp(){
   openDialog('实战采集指南','<h3>选择和你一致的操作方式</h3><p><b>CS2</b>　松开原方向后，短按反向键可更快减速。程序会比较松键、反向输入和点击的先后，反向键仍按下也可能是有意操作。</p>'+
     '<p style="margin-top:10px"><b>无畏契约</b>　松开移动键后会很快减速。单纯松键也有效，不要求额外按反方向。斜移时还会考虑 W 和 S。</p>'+
-    '<h3>开始后切换到游戏</h3><p>支持最小化运行。默认只在前台窗口标题匹配所选游戏时统计鼠标左键。如一直是 0，可切换到「所有外部窗口」重试。程序不保存窗口标题、鼠标位置或移动轨迹。</p>'+
+    (config?.rog?rogHelp:'')+'<h3>开始后切换到游戏</h3><p>支持最小化运行。默认只在前台窗口标题匹配所选游戏时统计鼠标左键。如一直是 0，可切换到「所有外部窗口」重试。程序不保存窗口标题、鼠标位置或移动轨迹。</p>'+
     '<h3>结束后查看报告</h3><p>单次点击可查看移速。每组键程建议需 12 次有效松键，两侧各至少 3 次。返回程序点击「结束采集」，查看每个样本的移速曲线。连点按组统计，长按仅计首次按下。</p>'+
     '<div class="guide">只读 WASD 和左键，速度由四键估算。无法确认真实开火、角色速度、跳跃或命中。游戏菜单单击也可能混入。程序不读游戏内存，不模拟按键。请遵守游戏与赛事规则。</div>'+
     '<div class="actions"><button class="secondary" id="demo-help">'+icon('CirclePlay')+'体验示例</button><button class="primary" id="gotit">知道了</button></div>');
@@ -71,10 +71,10 @@ function onPlay(data){
     capture.windows=data.windows;capture.clicks=data.clicks;
   }
   if(data.type==='playFinished'){
-    const windows=data.windows.map(w=>{
+    const windows=data.windows.map((w,index)=>{
       const t=w[0]/1000,samples=[];
       for(let i=1;i<w.length;i+=5)samples.push({t:t+w[i]/1000,a:w[i+1]/1000,d:w[i+2]/1000,w:w[i+3]/1000,s:w[i+4]/1000});
-      return {t,samples};
+      return capture.config.rog?{t,samples,depths:decodeDepths(data.depths?.[index],t)}:{t,samples};
     });
     analyzePlay(windows,data.duration,data.clicks);
   }

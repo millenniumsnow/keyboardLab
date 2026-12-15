@@ -295,6 +295,9 @@ dialog .actions{justify-content:flex-end;margin-top:24px}
  .speed-legends{gap:10px;flex-wrap:wrap}
 }
 
+#live.rog #live-table .rog-down{color:#00816e;background:#e3f8f3;border-radius:7px;padding:3px}
+#notice{flex-wrap:wrap}
+#notice #try-rog{background:white;border-radius:8px;padding:7px 12px;color:#6552eb}
 #notice #fallback{margin-left:8px;background:#fff;color:#624ad8;padding:7px 12px;border-radius:8px}
 #live .switches #D{order:2}
 #live .switches #W{order:3}

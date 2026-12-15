@@ -2,10 +2,12 @@
 // Offline analysis of A/D depth windows around independent left clicks (mm, ms).
 // No game state is available. All times below describe input, not velocity.
 (function (root, factory) {
-  const api = factory(typeof module==='object' && module.exports ? require('./movement.js') : root.FuzzyMovement);
+  const node=typeof module==='object' && module.exports;
+  const api = factory(node ? require('./movement.js') : root.FuzzyMovement,
+    node ? require('./rog-analysis.js') : root.RogAnalysis);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.FuzzyPlay = api;
-})(globalThis, function (movement) {
+})(globalThis, function (movement,rogAnalysis) {
   'use strict';
   const keys=['a','d'], axes=['actuation','press','release'];
   const opposite=k=>k==='a'?'d':'a';
@@ -404,6 +406,7 @@
     return c;
   }
   function analyze(events,opts={}) {
+    if(opts.rog)opts={...opts,digital:true,wasd:true};
     if(!opts.wasd && !opts.digital && !(Array.isArray(events?.[0]?.samples)&&events[0].samples.some(p=>p?.w!==undefined || p?.s!==undefined)))
       return optimize(events,opts);
     if(!Array.isArray(events))events=[];
@@ -433,11 +436,15 @@
     const notes=['每组左键首次按下记作 0 ms。模型按地面跑动模拟四键合成速度，无法判断实际开火、命中、跳跃、蹲走、受阻或视角变化。',
       '速度在阈值上下 3 个百分点内标记为临界。历史太短时不判定。移动速度仅为估算。',
       '模拟使用可调整的移速上限与判定阈值。硬件扫描、鼠标和系统延迟都会影响结果。'];
-    if(opts.digital)notes.push('通用模式只读取 Windows WASD 开关状态，无毫米键程或 RT 建议。');
+    let rog=null;
+    if(opts.rog){
+      rog=rogAnalysis.analyze(items.map(i=>i.evt),opts);
+      notes.push('ROG 75 HE 仅上报一个活动键。移速按 Windows 四键状态回放，键程独立筛选。没有读取板载设置，不预测调整后的移速。');
+    }else if(opts.digital)notes.push('通用模式只读取 Windows WASD 开关状态，无毫米键程或 RT 建议。');
     else notes.push('分别优化 A/D、W/S，同组共用建议值。调整一组时另一组保留原配置，随后再对两组建议同时回放。');
     if(after && after.outside>before.outside) notes.push('两组合并回放后超出区间的次数增加，优先保留原设置。');
     if(events.length>items.length)notes.push('已跳过 '+(events.length-items.length)+' 组缺帧、无效或不连续的点击。');
-    return {ok:true,reason:'',pairs:points.length,points,hz,notes,ad,ws,
+    return {ok:true,reason:'',pairs:points.length,points,hz,notes,ad,ws,rog,
       motion:{unit,maxSpeed,threshold,before,after,moving:recent.total,recent}};
   }
   return Object.freeze({analyze});

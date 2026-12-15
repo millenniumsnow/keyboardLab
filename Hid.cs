@@ -317,7 +317,17 @@ namespace keyboardLab
             finally { HidD_FreePreparsedData(data); }
         }
 
-        static IEnumerable<string> DevicePaths()
+        internal static bool GetIdentity(SafeFileHandle file, out HidAttributes attrs, out HidCaps caps)
+        {
+            attrs = new HidAttributes { Size=Marshal.SizeOf(typeof(HidAttributes)) };
+            caps = new HidCaps();
+            IntPtr data;
+            if(!HidD_GetAttributes(file,ref attrs) || !HidD_GetPreparsedData(file,out data))return false;
+            try { return HidP_GetCaps(data,out caps)==0x00110000; }
+            finally { HidD_FreePreparsedData(data); }
+        }
+
+        internal static IEnumerable<string> DevicePaths()
         {
             Guid hid;
             HidD_GetHidGuid(out hid);
@@ -347,9 +357,9 @@ namespace keyboardLab
         [StructLayout(LayoutKind.Sequential)]
         struct InterfaceData { public int Size; public Guid Class; public uint Flags; public IntPtr Reserved; }
         [StructLayout(LayoutKind.Sequential)]
-        struct HidAttributes { public int Size; public ushort Vendor, Product, Version; }
+        internal struct HidAttributes { public int Size; public ushort Vendor, Product, Version; }
         [StructLayout(LayoutKind.Sequential, Size = 64)]
-        struct HidCaps { public ushort Usage, UsagePage, Input, Output; }
+        internal struct HidCaps { public ushort Usage, UsagePage, Input, Output; }
 
         [DllImport("hid.dll")] static extern void HidD_GetHidGuid(out Guid guid);
         [DllImport("hid.dll")]
@@ -370,7 +380,7 @@ namespace keyboardLab
         [DllImport("setupapi.dll")] static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr list, ref InterfaceData info, IntPtr detail, int size, out int needed, IntPtr item);
         [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr list);
         [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
-        static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
-        [DllImport("kernel32.dll")] static extern bool CancelIoEx(SafeFileHandle file, IntPtr overlap);
+        internal static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
+        [DllImport("kernel32.dll")] internal static extern bool CancelIoEx(SafeFileHandle file, IntPtr overlap);
     }
 }
