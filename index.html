@@ -1,0 +1,108 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src 'self' data:; font-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self' 'unsafe-inline'; worker-src 'self' blob:">
+<title>keyboardLab · 磁轴急停实验室</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<header>
+  <div class="bar wrap">
+    <div class="brand"><svg viewBox="0 0 64 64" aria-hidden="true"><rect width="64" height="64" rx="15" fill="#6552eb"/><path fill="white" d="M15 13H25V29L40 13H53L35 32L53 51H39L25 35V40H15Z"/><path fill="#7ef5db" d="M15 44H25V51H15Z"/></svg>keyboardLab</div>
+    <nav>
+      <button data-page="live" class="active"><i data-i="Activity"></i>实时监测</button>
+      <button data-page="report"><i data-i="ChartNoAxesCombined"></i>分析报告</button>
+      <button data-page="history"><i data-i="History"></i>历史记录</button>
+    </nav>
+    <div class="tools">
+      <button class="device" id="device"><span class="dot"></span><span id="dname">连接中</span><i data-i="ChevronDown"></i></button>
+      <button class="icon" id="help" title="使用指南" aria-label="使用指南"><i data-i="CircleHelp"></i></button>
+    </div>
+  </div>
+</header>
+<main class="wrap">
+  <aside id="notice" hidden><i data-i="CircleAlert"></i><span></span><button id="retry">重新连接</button><button id="fallback">使用通用 WASD</button></aside>
+  <section id="live">
+    <div class="headline">
+      <div><h1 id="live-title">实战急停分析</h1><p id="instruction">开始采集后切回游戏，记录横移松键和鼠标左键的时序。</p></div>
+      <div class="actions">
+        <button class="secondary" id="game"><i data-i="Crosshair"></i><span>CS2</span><i data-i="ChevronDown"></i></button>
+        <button class="secondary" id="pref"><i data-i="SlidersHorizontal"></i><span>均衡模式</span><i data-i="ChevronDown"></i></button>
+        <button class="primary" id="run" disabled><i data-i="Play"></i><span>开始采集</span></button>
+      </div>
+    </div>
+    <div id="play-line">
+      <div class="game-info"><i data-i="MousePointerClick"></i><span id="game-caption"></span></div>
+      <div class="actions"><button id="model" title="调整移速模型"><i data-i="Gauge"></i><span>移速模型</span></button><button id="scope" title="设置鼠标左键的采集范围"><i data-i="MonitorDot"></i><span>仅游戏窗口</span><i data-i="ChevronDown"></i></button></div>
+    </div>
+    <div class="dashboard">
+      <article class="monitor">
+        <div class="section-head">
+          <h2><i data-i="AudioLines"></i>实时键程</h2>
+          <div class="frequency" title="每秒实际收到的有效深度样本数"><i data-i="Signal"></i><span id="rate">— Hz</span></div>
+        </div>
+        <div class="switches">
+          <div class="keyunit" id="A">
+            <div class="ruler"></div>
+            <div class="switch-art"><div class="foot"></div><img src="assets/Abase.webp" alt=""><img class="keycap" src="assets/Acap.webp" alt="A 键"></div>
+            <div class="value"><strong>0.00</strong><span>mm</span></div>
+          </div>
+          <div class="keyunit" id="W">
+            <div class="ruler"></div>
+            <div class="switch-art"><div class="foot"></div><img src="assets/Wbase.webp" alt=""><img class="keycap" src="assets/Wcap.webp" alt="W 键"></div>
+            <div class="value"><strong>0.00</strong><span>mm</span></div>
+          </div>
+          <div class="keyunit" id="S">
+            <div class="ruler"></div>
+            <div class="switch-art"><div class="foot"></div><img src="assets/Sbase.webp" alt=""><img class="keycap" src="assets/Scap.webp" alt="S 键"></div>
+            <div class="value"><strong>0.00</strong><span>mm</span></div>
+          </div>
+          <div class="keyunit" id="D">
+            <div class="ruler"></div>
+            <div class="switch-art"><div class="foot"></div><img src="assets/Dbase.webp" alt=""><img class="keycap" src="assets/Dcap.webp" alt="D 键"></div>
+            <div class="value"><strong>0.00</strong><span>mm</span></div>
+          </div>
+        </div>
+      </article>
+      <article class="settings">
+        <div class="section-head">
+          <h2><i data-i="Settings2"></i>触发设置</h2>
+          <button class="naked hub">ATK HUB<i data-i="ExternalLink"></i></button>
+        </div>
+        <div id="live-table" class="settings-table"></div>
+        <div id="hint"><i data-i="Lightbulb"></i><span>完成测试后，查看适合你的触发行程。</span></div>
+      </article>
+    </div>
+    <article class="chart">
+      <div class="section-head">
+        <h2><i data-i="ChartSpline"></i>键程曲线</h2>
+        <div class="legends"><span>A 键</span><span>D 键</span><span class="w-key">W 键</span><span class="s-key">S 键</span><span class="threshold" id="threshold">触发点</span><span class="click-legend">鼠标左键</span></div>
+        <div class="actions">
+          <div class="segmented" id="times">
+            <button data-n="3">3 秒</button><button class="selected" data-n="5">5 秒</button><button data-n="10">10 秒</button>
+          </div>
+          <button class="border-icon" title="暂停曲线" aria-label="暂停曲线" id="pause"><i data-i="Pause"></i></button>
+        </div>
+      </div>
+      <div class="plot"><canvas id="chart"></canvas><div class="cursor-info" hidden></div></div>
+    </article>
+    <footer><span><i data-i="ShieldCheck"></i>只读监测 · 数据仅保存在本机</span><span id="travel-info"></span></footer>
+  </section>
+  <section id="report" hidden></section>
+  <section id="history" hidden></section>
+</main>
+<div id="menu" hidden></div>
+<dialog><div class="section-head"><h2></h2><button class="icon" id="close" aria-label="关闭"><i data-i="X"></i></button></div><div id="dialog-body"></div></dialog>
+<div id="toast" role="status" hidden></div>
+<script src="icons.js"></script>
+<script id="engine" src="analysis.js"></script>
+<script id="motion-engine" src="movement.js"></script>
+<script id="game-engine" src="play.js"></script>
+<script src="app.js"></script>
+<script src="game-ui.js"></script>
+<script src="motion-ui.js"></script>
+<script src="report.js"></script>
+</body>
+</html>

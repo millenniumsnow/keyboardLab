@@ -1,0 +1,20 @@
+# Local builds and diagnostics
+*.exe
+*.pdb
+*.zip
+verify*.txt
+verify*.png
+*.csv
+*.log
+*.user
+*.suo
+__pycache__/
+.vs/
+.vscode/
+bin/
+obj/
+dist/
+WebView/
+Diagnostics/
+art/*.png
+Thumbs.db
