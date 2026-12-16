@@ -15,15 +15,15 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("keyboardLab")]
 [assembly: AssemblyProduct("keyboardLab")]
 [assembly: AssemblyDescription("WASD movement and click timing analysis")]
-[assembly: AssemblyVersion("2.1.0.0")]
-[assembly: AssemblyFileVersion("2.1.0.0")]
+[assembly: AssemblyVersion("2.2.0.0")]
+[assembly: AssemblyFileVersion("2.2.0.0")]
 
 namespace keyboardLab
 {
     internal static class Program
     {
-        internal static bool CheckDigital, CheckRog;
-        internal static string CheckFile {get{return CheckRog?"verify-rog":CheckDigital?"verify-digital":"verify";}}
+        internal static bool CheckDigital, CheckRog, CheckHfx;
+        internal static string CheckFile {get{return CheckHfx?"verify-hfx":CheckRog?"verify-rog":CheckDigital?"verify-digital":"verify";}}
         internal static readonly string Root = AppDomain.CurrentDomain.BaseDirectory;
         [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)]
         static extern IntPtr LoadLibraryW(string path);
@@ -31,7 +31,8 @@ namespace keyboardLab
         [STAThread]
         static int Main(string[] args)
         {
-            bool verify = args.Length == 1 && (args[0] == "--verify" || args[0] == "--verify-digital" || args[0] == "--verify-rog");
+            bool verify = args.Length == 1 && (args[0] == "--verify" || args[0] == "--verify-digital" || args[0] == "--verify-rog" || args[0]=="--verify-hfx");
+            CheckHfx=verify && args[0]=="--verify-hfx";
             CheckRog=verify && args[0]=="--verify-rog";
             CheckDigital=verify && args[0]=="--verify-digital";
             try {
@@ -147,6 +148,12 @@ namespace keyboardLab
                         else if (e.Request.Uri.StartsWith("http", StringComparison.OrdinalIgnoreCase))
                             e.Response=env.CreateWebResourceResponse(null,404,"Not Found","");
                     };
+                    core.ProcessFailed += delegate(object _,CoreWebView2ProcessFailedEventArgs failure) {
+                        if(failure.ProcessFailedKind==CoreWebView2ProcessFailedKind.RenderProcessExited ||
+                           failure.ProcessFailedKind==CoreWebView2ProcessFailedKind.BrowserProcessExited) {
+                            Interlocked.Increment(ref generation);StopPlay(false);
+                        }
+                    };
                     core.WebMessageReceived += OnMessage;
                     core.Navigate(Address);
                 } catch (Exception e) {
@@ -157,7 +164,8 @@ namespace keyboardLab
             FormClosing += delegate {
                 Interlocked.Increment(ref generation); StopPlay(false);heartbeat.Stop();
                 // Allow an outstanding ROG notification session to close before process exit.
-                if(lastWorker!=null) lastWorker.Join(1200);
+                if(lastWorker!=null) lastWorker.Join(3500);
+                if(hfxExitFailed)MessageBox.Show("未确认退出 HFX 测试模式，请拔插键盘。","keyboardLab");
             };
             if (verify) {
                 heartbeat.Interval = 1000;
@@ -179,7 +187,13 @@ namespace keyboardLab
             case "play:cs2": case "play:valorant": case "play:cs2:all": case "play:valorant:all":
                 try {
                     StopPlay(false);
-                    var live=new PlayRecorder(Handle,Interlocked.Read(ref sessionOrigin),cmd.Split(':')[1],cmd.EndsWith(":all"));
+                    long origin=Interlocked.Read(ref sessionOrigin);
+                    if(hfxActive) {
+                        origin=Stopwatch.GetTimestamp();
+                        Interlocked.Exchange(ref hfxPlayStart,origin);
+                        hfxRecording=true;
+                    }
+                    var live=new PlayRecorder(Handle,origin,cmd.Split(':')[1],cmd.EndsWith(":all"));
                     mouse=new MouseInput(Handle);
                     mouse.LeftEdge+=live.Edge;
                     recorder=live;
@@ -190,13 +204,16 @@ namespace keyboardLab
                     view.CoreWebView2.PostWebMessageAsJson(uiJson.Serialize(new {type="playError",message=ex.Message}));
                 }
                 break;
-            case "finishPlay": StopPlay(true); break;
-            case "cancelPlay": StopPlay(false); break;
-            case "connect": case "connect:digital": case "connect:rog":
+            case "finishPlay": if(hfxActive)hfxStop=true; StopPlay(true); break;
+            case "cancelPlay": if(hfxActive)hfxStop=true; StopPlay(false); break;
+            case "connect": case "connect:digital": case "connect:rog": case "connect:hfx":
                 StopPlay(false);
                 int id=Interlocked.Increment(ref generation);
-                var worker=new Thread(()=>Poll(id,cmd)){ IsBackground=true, Name="WASD" };
+                var worker=new Thread(()=>Poll(id,cmd)){ IsBackground=cmd!="connect:hfx", Name="WASD" };
                 lastWorker=worker;worker.Start(); break;
+            case "hfx:practice":
+                if(hfxActive)hfxRecording=true;
+                break;
             case "disconnect":
                 StopPlay(false);
                 Interlocked.Increment(ref generation);
@@ -251,6 +268,15 @@ namespace keyboardLab
         }
         readonly object readerLock=new object();
         Thread lastWorker;
+        volatile bool hfxActive,hfxRecording,hfxExitFailed,hfxStop;
+        long hfxPlayStart;
+        void HfxCleanupFailed() {
+            hfxExitFailed=true;
+            try {BeginInvoke((Action)(()=>{
+                if(!IsDisposed)MessageBox.Show(this,"未确认退出 HFX 测试模式，请拔插键盘后再使用。","keyboardLab");
+                hfxExitFailed=false;
+            }));} catch(InvalidOperationException){}
+        }
         void Poll(int id,string device) {
             lock(readerLock) {
                 if(id==Generation) ReadKeyboard(id,device);
@@ -263,23 +289,34 @@ namespace keyboardLab
                     Send(id,json.Serialize(new {type="config",config=RogConfig(true),verify,syntheticRog=true}));
                     return;
                 }
+                if(Program.CheckHfx) {
+                    Send(id,json.Serialize(new {type="config",config=HfxHid.Model(),verify,syntheticHfx=true,setup=device!="connect:hfx"}));
+                    return;
+                }
                 bool isRog=device=="connect:rog";
+                bool hfx=device=="connect:hfx";
                 bool digital=Program.CheckDigital || device=="connect:digital" || isRog;
-                using(var keyboard = digital ? (IKeyboard)new DigitalKeyboard() : FuzzyHid.Open())
+                using(var keyboard = hfx ? (IKeyboard)HfxHid.Start(HfxPort.Open(),HfxCleanupFailed,()=>id!=Generation) :
+                    digital ? (IKeyboard)new DigitalKeyboard() : FuzzyHid.Open())
                 using(var rog = isRog ? RogHid.Open() : null) {
                     var config=isRog ? RogConfig(rog.Subscribed) : keyboard.GetConfig();
                     long start=Stopwatch.GetTimestamp();
                     if(id!=Generation)return;
+                    hfxRecording=false;
+                    hfxStop=false;
+                    hfxActive=hfx;
                     Interlocked.Exchange(ref sessionOrigin,start);
                     Send(id,json.Serialize(new {type="config",config,verify}));
                     var buffer=new StringBuilder(768);
                     var depths=new StringBuilder(256);
                     long last=0,status=0,lastDepth=0,lastRefresh=0;
-                    while(id==Generation) {
+                    while(id==Generation && !(hfx&&hfxStop)) {
                         int a,d,w,s;
                         keyboard.ReadDepth(out a,out d,out w,out s);
                         long now=Stopwatch.GetTimestamp();
                         long us=(long)((now-start)*(1000000.0/Stopwatch.Frequency));
+                        if(hfx && !hfxRecording && us>=60000000)
+                            throw new IOException("HFX 预览已满 60 秒，已停止监测。");
                         var live=recorder;
                         if(isRog) {
                             // Separate event timestamps. Never turn a digital sample or a
@@ -301,7 +338,8 @@ namespace keyboardLab
                             live.Add(now,a,d,w,s);
                             if(us-status>240000 && !minimized){
                                 status=us;
-                                Send(id,json.Serialize(live.Progress(now)));
+                                long shift=hfx?(long)((Interlocked.Read(ref hfxPlayStart)-start)*(1000000.0/Stopwatch.Frequency)):0;
+                                Send(id,json.Serialize(live.Progress(now,shift)));
                             }
                             if(minimized){buffer.Clear();depths.Clear();last=us;continue;}
                         }
@@ -316,7 +354,7 @@ namespace keyboardLab
                 }
             } catch(Exception ex) {
                 Send(id,json.Serialize(new {type="error", message=ex.Message}));
-            }
+            } finally { hfxActive=false;hfxRecording=false; }
         }
     }
 }

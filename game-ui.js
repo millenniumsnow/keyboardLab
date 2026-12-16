@@ -35,7 +35,7 @@ $('#scope').onclick=()=>{
 function gameHelp(){
   openDialog('实战采集指南','<h3>选择和你一致的操作方式</h3><p><b>CS2</b>　松开原方向后，短按反向键可更快减速。程序会比较松键、反向输入和点击的先后，反向键仍按下也可能是有意操作。</p>'+
     '<p style="margin-top:10px"><b>无畏契约</b>　松开移动键后会很快减速。单纯松键也有效，不要求额外按反方向。斜移时还会考虑 W 和 S。</p>'+
-    (config?.rog?rogHelp:'')+'<h3>开始后切换到游戏</h3><p>支持最小化运行。默认只在前台窗口标题匹配所选游戏时统计鼠标左键。如一直是 0，可切换到「所有外部窗口」重试。程序不保存窗口标题、鼠标位置或移动轨迹。</p>'+
+    (config?.hfx?'<h3>魔导士 ACE HFX</h3><p>'+hfxNotice+' 结束采集后将自动退出工厂测试模式。如设备异常，请拔插键盘。</p>':config?.rog?rogHelp:'')+'<h3>开始后切换到游戏</h3><p>支持最小化运行。默认只在前台窗口标题匹配所选游戏时统计鼠标左键。如一直是 0，可切换到「所有外部窗口」重试。程序不保存窗口标题、鼠标位置或移动轨迹。</p>'+
     '<h3>结束后查看报告</h3><p>单次点击可查看移速。每组键程建议需 12 次有效松键，两侧各至少 3 次。返回程序点击「结束采集」，查看每个样本的移速曲线。连点按组统计，长按仅计首次按下。</p>'+
     '<div class="guide">只读 WASD 和左键，速度由四键估算。无法确认真实开火、角色速度、跳跃或命中。游戏菜单单击也可能混入。程序不读游戏内存，不模拟按键。请遵守游戏与赛事规则。</div>'+
     '<div class="actions"><button class="secondary" id="demo-help">'+icon('CirclePlay')+'体验示例</button><button class="primary" id="gotit">知道了</button></div>');
@@ -47,7 +47,7 @@ function beginPlay(){
   $('#run').classList.add('running');$('#run').innerHTML=icon('Square')+'<span>结束采集</span>';$('#run').blur();
   $('#play-line').classList.add('recording');
   $('#instruction').textContent='可以切回游戏，最小化后也会继续记录。';
-  setHint('正常对局即可，回到此处结束采集。');
+  setHint(config.hfx?'HFX 正在采集，结束时自动退出工厂测试模式。':'正常对局即可，回到此处结束采集。');
   if(capture.demo){showProgress(0,0,0,true);return}
   send('play:'+game+(scopeAll?':all':''));
 }
@@ -61,12 +61,12 @@ function showProgress(elapsed,clicks,count,focused){
 function onPlay(data){
   if(!capture?.game)return;
   if(data.type==='playError'){
-    capture=null;checking=false;resetRun();
+    capture=null;checking=false;endHfx();resetRun();
     openDialog('采集未完成','<p style="margin-top:12px">'+esc(data.message)+'</p>');return;
   }
   if(data.type==='playStatus'){
     clickTimes.push(...data.markers.map(t=>t/1000));
-    clickTimes=clickTimes.filter(t=>t>data.elapsed-12500);
+    clickTimes=clickTimes.filter(t=>t>data.elapsed+(capture.config.hfx?capture.start:0)-12500);
     showProgress(data.elapsed,data.clicks,data.windows,data.focused);
     capture.windows=data.windows;capture.clicks=data.clicks;
   }
@@ -113,7 +113,7 @@ function finishPlay(){
 }
 function analyzePlay(events,duration,clicks){
   const test=capture;
-  capture=null;test.events=events;
+  capture=null;test.events=events;endHfx();
   runAnalysis(test,test.mode,result=>{
     checking=false;resetRun();
     if(!result.ok){

@@ -55,7 +55,7 @@ function motionReport(s,actions,modes){
     '<article id="overview"><div class="section-head"><h2>'+icon('Gauge')+'点击时的模拟移速</h2><span class="badge">'+(m.after?'原设置 → 建议值':'原始输入')+'</span>'+
     '<div class="actions">'+(!digital||rog?modes:'')+button('details','Info','判定依据','small')+'</div></div>'+
     '<div class="stats">'+summary+'</div>'+
-    '<p class="explanation">已分析 '+n+' 组首次点击。'+movingText+'低速区 ≤ '+m.threshold+'% 满速，约 '+num(m.maxSpeed*m.threshold/100,2)+' '+m.unit+'。临界范围为 ±3 个百分点。</p></article>'+
+    '<p class="explanation">'+(s.config.hfx?'HFX · 手填参数回放。':'')+'已分析 '+n+' 组首次点击。'+movingText+'低速区 ≤ '+m.threshold+'% 满速，约 '+num(m.maxSpeed*m.threshold/100,2)+' '+m.unit+'。临界范围为 ±3 个百分点。</p></article>'+
     (chips?'<article id="single"><div class="section-head"><h2>'+icon('MousePointerClick')+'逐次回放</h2><div class="actions"><button class="border-icon" id="prev-click" aria-label="上一段">'+icon('ArrowLeft')+'</button><b id="pos"></b><button class="border-icon" id="next-click" aria-label="下一段">'+icon('ArrowRight')+'</button></div></div>'+
     '<div id="timeline">'+chips+'</div><div id="reading"></div>'+
     '<div class="speed-chart"><canvas id="speed" aria-label="点击前后移速曲线"></canvas></div>'+
@@ -63,7 +63,7 @@ function motionReport(s,actions,modes){
     '<div class="section-head subhead"><h2>'+icon('ChartSpline')+'<span id="trace-name">'+(digital?'按键状态':'四键键程')+'</span></h2>'+(rog?button('rog-trace','RefreshCw','查看键程','small'):'')+'<div class="legends"><span>A 键</span><span>D 键</span><span class="w-key">W 键</span><span class="s-key">S 键</span></div></div>'+
     '<div class="plot"><canvas id="click-chart"></canvas><div class="cursor-info" hidden></div></div><p class="sample-info" id="event-release"></p></article>':'')+
     (r.rog?rogPanels(r.rog):r.ad?'<div class="dashboard axes">'+axisPanel('A / D · 横移',r.ad,s.config,['a','d'])+axisPanel('W / S · 纵移',r.ws,s.config,['w','s'])+'</div>':'')+
-    '<div class="guide">'+(rog?'ROG 75 HE 为单键上报，速度按 Windows 四键状态估算。可在 Gear Link 手动试用，建议先保存原设置。':digital?'通用模式仅有开关时序，不提供毫米或 RT 建议。':s.demo?'示例数据，请勿套用。':'请在 ATK HUB 手动调整，再用同一游戏复测。')+
+    '<div class="guide">'+(s.config.hfx?hfxNotice+' 请到 Gear Link 手动试用并复测。':rog?'ROG 75 HE 为单键上报，速度按 Windows 四键状态估算。可在 Gear Link 手动试用，建议先保存原设置。':digital?'通用模式仅有开关时序，不提供毫米或 RT 建议。':s.demo?'示例数据，请勿套用。':'请在 ATK HUB 手动调整，再用同一游戏复测。')+
     (m.after&&m.after.outside>m.before.outside?'<strong> 合并回放后区间外次数增加，建议保留原配置。</strong>':'')+
     ' 移速由输入估算，不能确认实际开火、停稳或命中。</div>';
   if(chips){attachPlot($('#click-chart'));pick=Math.min(pick,n-1);draw()}

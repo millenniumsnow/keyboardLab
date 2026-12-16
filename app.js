@@ -50,9 +50,9 @@ function chooseMode(el,current,apply){
 }
 $('#pref').onclick=()=>chooseMode($('#pref'),mode,m=>{mode=m;$('#pref span').textContent=prefNames[m]});
 $('#help').onclick=()=>game!=='practice'?gameHelp():openDialog('急停测试指南',
-  '<h3>01　先放松手指</h3><p>用 USB 连接 Fuzzy 63 V2，确认 A、D 读数会随按压变化。测试前保持静止约 1 秒。请在安全的练习环境中操作。</p>'+
+  '<h3>01　先放松手指</h3><p>用 USB 连接键盘，确认 A、D 读数会随按压变化。测试前保持静止约 1 秒。请在安全的练习环境中操作。</p>'+
   '<h3>02　交替换向</h3><p>开始测试后，按住 A 向左移动，再松开 A 并按 D。用平常的节奏反复切换，每次按深约 1 mm 以上，松开时让键帽回到顶部。完成 20 次后松手，程序会自动分析。也可以在完成 6 次以上后手动结束。</p>'+
-  '<h3>03　到 ATK HUB 试用</h3><p>对照报告选择 A 和 D，设置首次触发行程并开启快速触发（RT），分别填入按下和抬起距离。改完后回到设备菜单重新读取配置，使用相同节奏复测。</p>'+
+  '<h3>03　到 '+(config?.hfx?'Gear Link':'ATK HUB')+' 试用</h3><p>对照报告选择 A 和 D，设置首次触发行程并开启快速触发（RT），分别填入按下和抬起距离。改完后回到设备菜单重新连接并核对配置，使用相同节奏复测。</p>'+
   '<div class="guide">练习模式只分析 A / D 键程。结果基于手指动作回放，未测量游戏内角色速度。改键、SOCD 或其他高级按键功能可能影响实际表现。</div>'+
   '<div class="actions"><button class="secondary" id="demo-help">'+icon('CirclePlay')+'体验示例</button><button class="primary" id="gotit">知道了</button></div>');
 $('#dialog-body').addEventListener('click',e=>{
@@ -65,14 +65,15 @@ $('#dialog-body').addEventListener('click',e=>{
 $('#device').onclick=()=>{
   const cmd=(action,ic,label)=>'<button data-value="'+action+'">'+icon(ic)+label+'</button>';
   showMenu($('#device'),'<div class="info"><b>'+(source==='demo'?'示例数据':connected?esc(config.name)+' · 已连接':'未连接')+'</b><br><small>'+
-    (config?.rog?'实验适配 · 单键上报 · 0.01 mm':config?.digital?'通用开关模式 · 无模拟键程':config?'全行程 '+mm(config.travel)+' mm　步进 '+mm(config.step)+' mm<br>上下死区 '+mm(config.top)+' / '+mm(config.bottom)+' mm':'需要 USB 连接')+'</small></div>'+
-    (bridge?cmd('connect','RefreshCw','ATK / Fuzzy · 读取键程')+cmd('rog','AudioLines','ROG 魔导士 75 HE · 实验')+cmd('digital','Keyboard','通用 WASD · 所有键盘'):'')+
+    (config?.hfx?'HFX 临时测试模式 · 4.00 mm':config?.rog?'实验适配 · 单键上报 · 0.01 mm':config?.digital?'通用开关模式 · 无模拟键程':config?'全行程 '+mm(config.travel)+' mm　步进 '+mm(config.step)+' mm<br>上下死区 '+mm(config.top)+' / '+mm(config.bottom)+' mm':'需要 USB 连接')+'</small></div>'+
+    (bridge?cmd('connect','RefreshCw','ATK / Fuzzy · 读取键程')+cmd('hfx','AudioLines','ROG 魔导士 ACE HFX')+cmd('rog','AudioLines','ROG 魔导士 75 HE · 实验')+cmd('digital','Keyboard','通用 WASD · 所有键盘'):'')+
     (connected?cmd('stop','Power',source==='demo'?'退出示例':'断开监测'):'')+
     (source!=='demo'?cmd('demo','CirclePlay','体验示例数据'):''),value=>{
       if(capture||checking){toast('请先结束本次测试');return}
+      if(value==='hfx'){hfxSetup();return}
       if(value==='demo')startDemo();
       else if(['connect','digital','rog'].includes(value)){deviceMode=value;connect()}
-      else if(value==='stop'&&source==='demo'&&bridge)connect();
+      else if(value==='stop'&&source==='demo'&&bridge&&deviceMode!=='hfx')connect();
       else {disconnect();go('live');warn(bridge?'已断开监测。':'请运行 keyboardLab.exe 连接真实键盘。')}
     });
 };
@@ -82,20 +83,21 @@ function showTable(cfg){
   const rog=!!cfg?.rog,digital=!!cfg?.digital&&!rog;
   $('#live').classList.toggle('rog',rog);
   $('.frequency').title=rog?'最近一秒内实际收到的 WASD 键程报告数，静止时可能为零':digital?'每秒四键状态采样数':'每秒实际收到的有效深度样本数';
-  $('.settings .hub').innerHTML=(rog?'Gear Link':'ATK HUB')+icon('ExternalLink');
+  $('.settings .hub').innerHTML=(rog||cfg?.hfx?'Gear Link':'ATK HUB')+icon('ExternalLink');
   $('#live').classList.toggle('digital',digital);
   $('.monitor h2').innerHTML=icon('AudioLines')+(digital?'实时按键':'实时键程');
   $('.chart h2').innerHTML=icon('ChartSpline')+(digital?'按键状态':'键程曲线');
-  $('.settings h2').innerHTML=icon('Settings2')+(rog?'键程信号':digital?'通用开关模式':'触发设置');
-  $('.settings .hub').hidden=digital;
+  $('.settings h2').innerHTML=icon('Settings2')+(cfg?.hfx?'回放设置 · 手填':rog?'键程信号':digital?'通用开关模式':'触发设置');
+  $('.settings .hub').hidden=digital||!!cfg?.hfx||(!cfg&&deviceMode==='hfx');
   $('#live-table').innerHTML=rog?rogTable():digital?'<div class="digital-help">读取 Windows 的 W、A、S、D 按下和松开状态。可回放移动速度和左键时序。<br>当前模式没有模拟深度，无法推荐触发行程或 RT。</div>':
     '<div class="table-row"><span>当前 · mm</span>'+channels.map(k=>'<span><b class="pill k-'+k+'">'+k.toUpperCase()+'</b></span>').join('')+'</div>'+
     params.map(([key,name,ic])=>'<div class="table-row"><span class="keylabel">'+icon(ic)+name+'</span>'+channels.map(k=>'<strong>'+(!cfg?.[k]?'—':key!=='actuation'&&!cfg[k].on?'关闭':mm(cfg[k][key]))+'</strong>').join('')+'</div>').join('');
-  $('#travel-info').textContent=rog?'实验适配　·　全行程 3.50 mm　·　'+(cfg.subscribed?'已请求临时键程通知':'仅监听现有通知'):digital?'Windows · 仅四键开关状态':cfg?(cfg.experimental?'实验适配　':'')+(cfg.travelEstimated?'估计':'')+'全行程 '+mm(cfg.travel)+' mm　 /　上、下死区 '+mm(cfg.top)+'、'+mm(cfg.bottom)+' mm':'';
+  $('#travel-info').textContent=cfg?.hfx?'HFX 工厂测试模式　/　4.00 mm　/　设置步进 0.10 mm':rog?'实验适配　·　全行程 3.50 mm　·　'+(cfg.subscribed?'已请求临时键程通知':'仅监听现有通知'):digital?'Windows · 仅四键开关状态':cfg?(cfg.experimental?'实验适配　':'')+(cfg.travelEstimated?'估计':'')+'全行程 '+mm(cfg.travel)+' mm　 /　上、下死区 '+mm(cfg.top)+'、'+mm(cfg.bottom)+' mm':'';
   $('#threshold').textContent='首次触发';
   $('#threshold').hidden=digital||rog;
 }
 function warn(text){
+  $('#try-hfx').hidden=!bridge||deviceMode==='hfx'||!text;
   $('#try-rog').hidden=!bridge||deviceMode==='rog'||!text;$('#notice').hidden=!text;$('#notice span').textContent=text;$('#retry').hidden=!bridge||!text;$('#fallback').hidden=!bridge||deviceMode==='digital'||!text;
 }
 function setHint(text,link=false){
@@ -105,8 +107,9 @@ function setHint(text,link=false){
 function resetRun(){
   updateGame();
   $('#run').classList.remove('running');$('#run').innerHTML=icon('Play')+'<span>'+(game==='practice'?'开始测试':'开始采集')+'</span>';
-  $('#run').disabled=!connected||checking;$('#pref').disabled=!!config?.digital&&!config?.rog;
-  setHint(config?.rog?'请逐个按 WASD 检查键程。移速按 Windows 四键状态估算。':config?.digital?'采集结束后，查看每次点击时的模拟速度。':game==='practice'?'完成测试后，查看适合你的触发行程。':'采集结束后，查看时序对比与键程建议。');
+  if(!connected&&deviceMode==='hfx')$('#run span').textContent='重新连接 HFX';
+  $('#run').disabled=(!connected&&deviceMode!=='hfx')||checking;$('#pref').disabled=!!config?.digital&&!config?.rog;
+  setHint(config?.hfx?'预览 60 秒。结束采集后自动退出工厂测试模式。':config?.rog?'请逐个按 WASD 检查键程。移速按 Windows 四键状态估算。':config?.digital?'采集结束后，查看每次点击时的模拟速度。':game==='practice'?'完成测试后，查看适合你的触发行程。':'采集结束后，查看时序对比与键程建议。');
 }
 function disconnect(){
   awaitingStart=false;
@@ -119,13 +122,16 @@ function disconnect(){
   setFrozen(false);showTable(null);resetRun();keys(0,0);draw();
 }
 function connect(){
+  if(deviceMode==='hfx'){hfxSetup();return}
   disconnect();source='real';$('#dname').textContent='连接中';warn('');send(deviceMode==='rog'?'connect:rog':deviceMode==='digital'?'connect:digital':'connect')
 }
+$('#try-hfx').onclick=hfxSetup;
 $('#try-rog').onclick=()=>{deviceMode='rog';connect()};
 $('#retry').onclick=connect;
 $('#fallback').onclick=()=>{deviceMode='digital';connect()};
 function ready(cfg){
   config=cfg;connected=true;
+  if(cfg.hfx)deviceMode='hfx';
   if(cfg.rog)deviceMode="rog";
   if(cfg.digital&&game==='practice')game='cs2';
   showTable(cfg);
@@ -153,6 +159,10 @@ function feed(batch,reports=[]){
   }
   series.push(...batch);lastCount+=batch.length;
   if(config.rog)feedRog(cur,reports);
+  if(config.hfx&&!capture&&!checking){
+    const remaining=Math.max(0,60-Math.floor(t/1000));
+    $('#travel-info').textContent='HFX 工厂测试模式　/　4.00 mm　/　预览剩余 '+remaining+' 秒';
+  }
   if(t-lastRate>=800){
     const rate=Math.round(1000*lastCount/(t-lastRate));
     if(!config.rog)$('#rate').textContent=(source==='demo'?'模拟 · ':'')+rate+' Hz';
@@ -219,7 +229,10 @@ bridge?.addEventListener('message',e=>{
   const data=e.data;
   if(data.type.startsWith('play')){onPlay(data);return}
   if(data.type==='config'){
-    verify=data.verify&&!data.syntheticRog;ready(data.config);
+    if(data.syntheticHfx&&data.setup){verifyHfxSetup();return}
+    verify=data.verify&&!data.syntheticRog&&!data.syntheticHfx;
+    ready(data.config.hfx?{...data.config,...hfxProfile}:data.config);
+    if(data.syntheticHfx){verifyHfx();return}
     if(data.syntheticRog){verifyRog();return}
     if(awaitingStart){awaitingStart=false;beginCapture()}
   }
@@ -261,7 +274,9 @@ function startDemo(){
 }
 let awaitingStart=false;
 function startTest(){
-  if(checking||!connected||capture)return;
+  if(checking||capture)return;
+  if(!connected){if(deviceMode==='hfx')hfxSetup();return}
+  if(config.hfx){beginCapture();return}
   if(source==='real'){
     connect();
     awaitingStart=true;
@@ -272,8 +287,10 @@ function startTest(){
 }
 function beginCapture(){
   setFrozen(false);
+  if(config.hfx)$('#travel-info').textContent='HFX 工厂测试模式　/　4.00 mm　/　设置步进 0.10 mm';
   $('#game').disabled=true;
   if(game!=='practice'){beginPlay();return}
+  if(config.hfx)send('hfx:practice');
   capture={samples:[],start:series.at(-1)?.t??0,demo:source==='demo',config,mode};
   lastProgress=-Infinity;$('#run').classList.add('running');
   $('#run').innerHTML=icon('Square')+'<span>结束测试</span>';$('#pref').disabled=true;
@@ -284,7 +301,7 @@ $('#run').onclick=()=>capture?(capture.game?finishPlay():finishTest()):startTest
 function options(test,m){return {...test.config,...test.config.a,preference:m,game:test.game,model:test.model}}
 function finishTest(){
   if(!capture)return;
-  const test=capture;capture=null;checking=true;resetRun();
+  const test=capture;capture=null;checking=true;endHfx();resetRun();
   $('#run span').textContent='分析中…';setHint('正在对比不同触发与 RT 设置。');
   if(test.samples.length){
     const origin=test.samples[0].t;

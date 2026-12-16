@@ -297,7 +297,16 @@ dialog .actions{justify-content:flex-end;margin-top:24px}
 
 #live.rog #live-table .rog-down{color:#00816e;background:#e3f8f3;border-radius:7px;padding:3px}
 #notice{flex-wrap:wrap}
-#notice #try-rog{background:white;border-radius:8px;padding:7px 12px;color:#6552eb}
+#hfx-form table{margin-top:10px;border-collapse:collapse;width:100%;color:var(--mid);font-size:13px}
+#hfx-form th,#hfx-form td{padding:4px;text-align:center}
+#hfx-form input[type=number]{border-radius:8px;border:1px solid #dfe2ee;padding:6px 8px;width:78px;color:var(--ink);font:600 14px Manrope,sans-serif}
+#hfx-form input[type=checkbox]{accent-color:var(--accent);width:16px;height:16px}
+#hfx-form input:disabled{opacity:.42}
+#hfx-form .fields input{display:inline-block;margin:0 0 0 10px}
+#hfx-form .hfx-alert{background:#fff5df;color:#82531c;line-height:1.65}
+#hfx-form h3{margin-top:14px}
+#hfx-form .explanation{margin-top:12px}
+#notice #try-hfx,#notice #try-rog{background:white;border-radius:8px;padding:7px 12px;color:#6552eb}
 #notice #fallback{margin-left:8px;background:#fff;color:#624ad8;padding:7px 12px;border-radius:8px}
 #live .switches #D{order:2}
 #live .switches #W{order:3}

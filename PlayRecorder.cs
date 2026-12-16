@@ -134,12 +134,13 @@ namespace keyboardLab
             saved.Enqueue(data.ToArray());
             savedDepths.Enqueue(reports.ToArray());
         }
-        public object Progress(long ticks)
+        public object Progress(long ticks,long markerShift=0)
         {
             long us=Microseconds(ticks);
             lock(sync){
                 bool focused=Allowed(us);
                 var m=markers.ToArray();markers.Clear();
+                if(markerShift!=0)for(int i=0;i<m.Length;i++)m[i]+=markerShift;
                 return new {type="playStatus",elapsed=us/1000,clicks=firstClicks,windows=saved.Count,focused,markers=m};
             }
         }

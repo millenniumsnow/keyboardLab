@@ -43,12 +43,12 @@ function renderReport(){
     '<div class="dashboard"><article><div class="section-head"><h2>'+icon('SlidersHorizontal')+'推荐设置</h2>'+modes+'</div>'+
     '<div class="settings-table"><div class="table-row"><span>参数 · mm</span><span>原设置'+(hasDifferent?' A / D':'')+'</span><span>建议 A、D</span></div>'+rows+'</div>'+
     '<div class="section-head"><button id="details" class="small">'+icon('Info')+'计算依据</button>'+
-    (s.demo?'<b class="badge">示例数据，请勿套用</b>':'<button class="naked hub">打开 ATK HUB '+icon('ExternalLink')+'</button>')+'</div></article>'+
+    (s.demo?'<b class="badge">示例数据，请勿套用</b>':'<button class="naked hub">打开 '+(s.config.hfx?'Gear Link':'ATK HUB')+' '+icon('ExternalLink')+'</button>')+'</div></article>'+
     (s.game?playCompare(s):'<article><div class="section-head"><h2>'+icon('Gauge')+reportHeader+'</h2><span class="badge">置信度 · '+r.confidence+'</span></div>'+
     '<div class="metrics">'+metric('松键延迟','delay',r)+metric('疑似误触或漏触','errors',r,'次')+metric('双键重叠','overlap',r)+metric('双键空档','gap',r)+'</div>'+
     '<div class="guide"><strong>'+pressTime+'</strong>　'+verdict+'</div></article>')+'</div>'+(s.game?playReplay(s):'')+
     (s.samples?'<article class="chart"><div class="section-head"><h2>'+icon('ChartSpline')+'测试回放</h2><div class="legends"><span>A 键</span><span>D 键</span><span>建议触发点 '+mm(rec.actuation)+' mm</span></div><span class="badge">A '+r.strokes.a+' 次　 D '+r.strokes.d+' 次</span></div><div class="plot"><canvas id="replay"></canvas><div class="cursor-info" hidden></div></div></article>':'')+
-    '<p class="explanation">'+esc(r.notes[0])+' '+esc(r.notes[1]||'')+'</p><p class="explanation" style="margin-top:4px;padding-bottom:20px">'+(s.demo?'本页使用模拟数据，真实报告需连接键盘并按自己的节奏测试。':'在 ATK HUB 中同时选中 A 和 D，开启 RT 并分别设置按下和抬起距离，保留原死区后复测。')+'</p>';
+    '<p class="explanation">'+esc(r.notes[0])+' '+esc(r.notes[1]||'')+'</p><p class="explanation" style="margin-top:4px;padding-bottom:20px">'+(s.demo?'本页使用模拟数据，真实报告需连接键盘并按自己的节奏测试。':s.config.hfx?hfxNotice+' 请在 Gear Link 手动试用，保持死区不变并复测。':'在 ATK HUB 中同时选中 A 和 D，开启 RT 并分别设置按下和抬起距离，保留原死区后复测。')+'</p>';
   if(s.samples)attachPlot($('#replay'));
   if($('#click-chart'))attachPlot($('#click-chart'));
   draw();
@@ -75,7 +75,8 @@ document.addEventListener('click',e=>{
   if(!b)return;
   if(b.classList.contains('hub')){
     if(capture){toast('请结束测试后再修改键盘设置');return}
-    if(config?.rog&&page==='live'){send('gear');return}
+    if(config?.hfx){toast('请先在设备菜单断开 HFX 监测，再打开 Gear Link');return}
+    if((config?.rog&&page==='live')||(page==='report'&&selection?.config.hfx)){send('gear');return}
     if(bridge)send('hub');else window.open('https://hub.atk.pro/','_blank','noopener');
     return;
   }
@@ -92,7 +93,7 @@ document.addEventListener('click',e=>{
   }
   switch(b.id){
     case 'clear':openDialog('清空历史记录','<p style="margin-top:14px">将删除本机的 '+records.length+' 条测试摘要。</p><div class="actions"><button class="secondary" id="cancel">取消</button><button class="primary" id="clear-history">确认清空</button></div>');break;
-    case 'back':case 'new-test':go('live');break;
+    case 'back':case 'new-test':go('live');if(b.id==='new-test'&&selection?.config.hfx&&!connected)hfxSetup();break;
     case 'details':{
       const r=selection.result;
       if(r.motion){motionDetails(r);break;}
@@ -109,7 +110,7 @@ document.addEventListener('click',e=>{
         const target=selection;
         checking=true;b.disabled=true;
         runAnalysis(target,m,r=>{
-          checking=false;b.disabled=false;$('#run').disabled=!connected;
+          checking=false;b.disabled=false;$('#run').disabled=!connected&&deviceMode!=='hfx';
           if(!r.ok){toast(r.reason);return}
           if(selection!==target)return;
           selection={...target,result:r,mode:m};

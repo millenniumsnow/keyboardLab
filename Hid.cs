@@ -219,7 +219,7 @@ namespace keyboardLab
             }
             throw new IOException(found
                 ? "无法打开键程接口。请确认固件版本，关闭 ATK HUB 的设备页面后重连。"
-                : "未找到兼容的磁轴键盘，请检查 USB 连接和型号。");
+                : "未找到 ATK / Fuzzy 键盘。ROG 请手动选择型号。");
         }
 
         static bool IsFuzzy63(string path)
