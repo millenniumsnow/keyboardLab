@@ -54,7 +54,8 @@ function verifyRogProblem(){
   $('dialog').close();$('#retry').click();
 }
 const rogHelp='<h3>ROG 魔导士 ACE 75 HE · 实验适配</h3><p>设备一次只上报一个活动键。请用 USB 连接，逐个慢按 WASD，检查峰值和中间读数。若按键有反应而键程一直为空，请退出奥创和 Gear Link 后重新插拔，再查看「连接诊断」。设备菜单可以切换通用模式。</p>'+
-  '<p>移速使用 Windows 四键开关状态。键程曲线空白表示没有读数。只用完整、独立的单键动作估算试用值，未读取板载配置。切键时的归零可能不是松键。</p>';
+  '<p>移速按 Windows 四键状态估算。以点击前 240 ms 到后 100 ms 内的松键为候选。已按住其他键时，只要目标键的按下、峰值和回弹记录完整，仍可计数。切键归零不能单独证明松键。</p>'+
+  '<p>快速动作若缺少足够的中间读数或稳定峰值，只计入完整动作。估算设置时要求按下和回弹各有至少两档中间读数，每组至少 12 次、每键至少 3 次。未读取板载配置。</p>';
 function clearRog(){
   rogSignal=null;
   rogSeries=[];frozenRog=null;rogStats={};rogTimes=[];rogWarning=false;
@@ -116,11 +117,15 @@ function rogPanels(axes){
     const title=i?'W / S · 纵移':'A / D · 横移';
     const heading='<div class="section-head"><h2>'+icon('SlidersHorizontal')+title+'</h2><span class="badge">'+axis.pairs+' 次完整动作</span></div>';
     const counts='完整动作 '+axis.strokes.a+' / '+axis.strokes.d+(axis.coverage?'　·　非零键程 '+axis.coverage.join(' / ')+' 条':'');
-    if(!axis.ok)return '<article>'+heading+'<div class="guide">'+esc(axis.reason)+'</div><p class="explanation">'+counts+'　·　保留原设置</p></article>';
+    const reasons=Object.entries(axis.rejected||{}).sort((a,b)=>b[1]-a[1]);
+    const total=reasons.reduce((sum,[,n])=>sum+n,0);
+    const stats=axis.tuning?'<p class="explanation">可用于估算 '+axis.tuning.join(' / ')+' 次　·　排除 '+total+' 次'+
+      (total?'<br>'+reasons.map(([label,n])=>esc(label)+' '+n).join('　·　'):axis.pairs?'':'<br>点击附近未检测到这组按键的松键动作。')+'</p>':'';
+    if(!axis.ok)return '<article>'+heading+'<div class="guide">'+esc(axis.reason)+'</div><p class="explanation">'+counts+'　·　保留原设置</p>'+stats+'</article>';
     return '<article>'+heading+'<div class="settings-table">'+
       '<div class="table-row"><span>参数</span><span>试用值</span><span>单位</span></div>'+
       params.map(([k,label,ic])=>'<div class="table-row"><span class="keylabel">'+icon(ic)+label+'</span><strong>'+mm(axis.recommended[k])+'</strong><small>mm</small></div>').join('')+
-      '</div><div class="guide">'+counts+'　·　置信度低　·　未读取板载设置</div><p class="explanation">'+esc(axis.notes[0]||'')+'</p></article>';
+      '</div><div class="guide">'+counts+'　·　置信度低　·　未读取板载设置</div>'+stats+'<p class="explanation">'+esc(axis.notes[0]||'')+'</p></article>';
   }).join('')+'</div>';
 }
 function rogCsv(s,device){
@@ -144,6 +149,9 @@ function verifyRog(){
       const um=Math.min(3500,(x+460)*70,(-60-x)*70);
       raw.push(1000*x,key.toUpperCase().charCodeAt(0),um);
     }
+    if(i%4<2)for(const p of samples)p.w=1;
+    if(i===0)raw.splice(12,0,-425000,87,0);
+    if(i===1)raw[13]=83;
     events.push({t,samples,depths:decodeDepths(raw,t)});
   }
   for(const e of events.slice(0,4))feed(e.samples,e.depths);
@@ -161,6 +169,7 @@ function verifyRog(){
       selection={id:Date.now(),mode:'balanced',demo:true,game:'cs2',config,events,duration:39000,result};
       go('report');$('#next-click').click();$('#rog-trace').click();
       status.report=!!$('.axes')&&$('#pos').textContent==='2 / 32'&&$('#trace-name').textContent==='上报键程';
+      status.filter=result.rog.ad.pairs===15&&$('.axes').textContent.includes('排除 1 次')&&$('#event-release').textContent.includes('键程切换到其他键');
       status.csv=rogCsv(selection,'demo').includes(',hid,');
       $('#details').click();status.guide=$('dialog').open;$('dialog').close();
       go('live');selection=null;$('#dname').textContent='ROG 75 HE · 合成自检';

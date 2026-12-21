@@ -91,7 +91,9 @@ function drawMotion(){
   if(selection.config.rog){
     $('#trace-name').textContent=rogViewDepth?'上报键程':'按键状态';
     $('#rog-trace').innerHTML=icon('RefreshCw')+(rogViewDepth?'查看按键':'查看键程');
-    $('#event-release').textContent=rogViewDepth?'该段收到 '+evt.depths.length+' 条 WASD 报告。空白表示缺少可用读数，已隐藏仍按住时的切键归零。':'Windows 开关时序用于估算移速。本段非零键程 '+evt.depths.filter(p=>p.mm>0).length+' 条，点「查看键程」检查。';
+    const count=evt.depths.filter(p=>p.mm>0).length;
+    $('#event-release').textContent='非零键程 '+count+' 条　｜　'+pt.rogDecision+
+      (rogViewDepth?'　｜　空白表示无读数，已隐藏按住时的切键归零。':'');
   }
   if(selection.config.rog&&rogViewDepth){
     const points=rogPlotPoints(evt.depths,evt.samples).map(p=>({...p,t:p.t-evt.t+650}));

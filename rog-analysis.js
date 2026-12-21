@@ -9,61 +9,77 @@
   const keys=['a','d','w','s'];
   const tick=x=>Math.ceil(x*100-1e-7)/100;
   const quantile=(arr,p)=>arr.slice().sort((a,b)=>a-b)[Math.floor((arr.length-1)*p)];
+  // Only Windows release edges identify candidates. A zero from a different
+  // channel may just mean the firmware has switched its single depth stream.
+  function inspect(e,i,key){
+    const s=e.samples,d=e.depths,up=s[i].t;
+    let j=i-1;
+    while(j>0&&s[j-1][key])j--;
+    const down=s[j].t;
+    if(!j)return '缺少按下起点';
+    if(up-down<50)return '按住不足 50 ms';
+    // Keep a previously held direction, but reject a new press or retrigger.
+    if(s.some((p,n)=>n&&p.t>=down-30&&p.t<=up+45&&keys.some(k=>
+      k===key ? p[k]&&(n<j||n>=i) : p[k]&&!s[n-1][k])))return '按键交叠或复按';
+    const near=d.filter(p=>p.t>=down-90&&p.t<=up+130);
+    const values=near.filter(p=>p.key===key);
+    let start=values.findIndex(p=>p.t>=down-15&&p.mm>0);
+    if(start<0||values[start].t>down+25)return '按下键程缺失';
+    while(start>0&&values[start-1].mm>0)start--;
+    const first=values[start].t;
+    if(start>0&&values[start].t-values[start-1].t<=25)start--;
+    const end=values.findIndex((p,n)=>n>start&&p.mm===0);
+    if(end<0||values[end].t<up-12||values[end].t>up+125)return '回弹未确认';
+    if(near.some(p=>p.key!==key&&p.mm>0&&p.t>=first&&p.t<=values[end].t))
+      return '键程切换到其他键';
+    const r=values.slice(start,end+1);
+    if(r.length<9||r.some((p,n)=>n&&(p.t<=r[n-1].t||p.t-r[n-1].t>26)))return '采样不足或断流';
+    const interval=(r.at(-1).t-r[0].t)/(r.length-1);
+    if(interval<4||interval>15)return '采样间隔异常';
+    const peak=Math.max(...r.map(p=>p.mm));
+    if(peak<.65)return '峰值不足';
+    if(r[0].mm>peak*.38)return '按下键程缺失';
+    if(r.at(-2).mm>peak*.4)return '回弹未确认';
+    const hi=r.findIndex(p=>p.mm>=peak-.12);
+    let lo=r.length-1;
+    while(lo>hi&&r[lo].mm<peak-.12)lo--;
+    if(r[lo].t<up-105||r[lo].t>up+16)return '峰值与松键不符';
+    // A quick tap can have a single intermediate reading per ramp.
+    // Count it only if both ramps are observed. Tuning requires more detail.
+    const levels=xs=>new Set(xs.filter(p=>p.mm>peak*.08&&p.mm<peak*.92).map(p=>p.mm)).size;
+    const rise=levels(r.slice(0,hi)),fall=levels(r.slice(lo+1));
+    if(!rise)return '缺少按下中间值';
+    if(!fall)return '缺少回弹中间值';
+    let drop=0,high=0,rebound=0,low=peak;
+    for(let n=hi;n<=lo;n++){
+      const v=r[n].mm;
+      high=Math.max(high,v);drop=Math.max(drop,high-v);
+    }
+    for(let n=lo;n<r.length;n++){
+      low=Math.min(low,r[n].mm);rebound=Math.max(rebound,r[n].mm-low);
+    }
+    if(drop>.25||rebound>.25)return '键程反复波动';
+    const tunable=lo-hi>=2&&rise>=2&&fall>=2;
+    return {key,down,up,click:e.t,r,drop,rebound,interval,tunable};
+  }
+
   function extract(e){
-    if(!Number.isFinite(e?.t)||!Array.isArray(e.samples)||!Array.isArray(e.depths))return null;
+    if(!Number.isFinite(e?.t)||!Array.isArray(e.samples)||!Array.isArray(e.depths))return [];
     const s=e.samples,d=e.depths;
-    if(s.length<12||d.length<9)return null;
-    if(s.some((v,i)=>!Number.isFinite(v?.t)||keys.some(k=>v[k]!==0&&v[k]!==1)||
-      (i&&(v.t<=s[i-1].t||v.t-s[i-1].t>25))))return null;
-    if(d.some((v,i)=>!Number.isFinite(v?.t)||!keys.includes(v.key)||!Number.isFinite(v.mm)||
-      v.mm<0||v.mm>3.5||(i&&v.t<d[i-1].t)))return null;
-    // Require both edges inside this click window. Reject another active
-    // movement key or a second press during the candidate's entire stroke.
-    const lifts=[];
+    if(s.length<12||s.some((v,i)=>!Number.isFinite(v?.t)||keys.some(k=>v[k]!==0&&v[k]!==1)||
+      (i&&(v.t<=s[i-1].t||v.t-s[i-1].t>25))))return [];
+    const invalid=d.some((v,i)=>!Number.isFinite(v?.t)||!keys.includes(v.key)||!Number.isFinite(v.mm)||
+      v.mm<0||v.mm>3.5||(i&&v.t<d[i-1].t));
+    const candidates=[];
     for(let i=1;i<s.length;i++)for(const key of keys){
       const up=s[i].t;
       if(s[i][key]||!s[i-1][key]||up<e.t-240||up>e.t+100)continue;
-      let j=i-1;
-      while(j>0&&s[j-1][key])j--;
-      const down=s[j].t;
-      if(!j||up-down<50)continue;
-      if(s.some(p=>p.t>=down-30&&p.t<=up+45&&keys.some(k=>
-        p[k]&&(k!==key||p.t<down||p.t>=up))))continue;
-      const near=d.filter(p=>p.t>=down-90&&p.t<=up+130);
-      if(near.some(p=>p.key!==key&&p.t>=down-20&&p.t<=up+40))continue;
-      const values=near.filter(p=>p.key===key);
-      let start=values.findIndex(p=>p.t>=down-15&&p.mm>0);
-      if(start<0||values[start].t>down+25)continue;
-      while(start>0&&values[start-1].mm>0)start--;
-      if(start>0&&values[start].t-values[start-1].t<=25)start--;
-      const end=values.findIndex((p,n)=>n>start&&p.mm===0);
-      if(end<start+8||values[end].t<up-12||values[end].t>up+125)continue;
-      const r=values.slice(start,end+1);
-      if(r.some((p,j)=>j&&(p.t<=r[j-1].t||p.t-r[j-1].t>26)))continue;
-      const interval=(r.at(-1).t-r[0].t)/(r.length-1);
-      if(interval<4||interval>15)continue;
-      const peak=Math.max(...r.map(p=>p.mm));
-      if(peak<.65||r[0].mm>peak*.38||r.at(-2).mm>peak*.4)continue;
-      const hi=r.findIndex(p=>p.mm>=peak-.12);
-      let lo=r.length-1;
-      while(lo>hi&&r[lo].mm<peak-.12)lo--;
-      if(lo-hi<2||r[lo].t<up-105||r[lo].t>up+16)continue;
-      // Both ramps need distinct interior readings. A switch-zero alone
-      // cannot complete a release even if a Windows edge happens nearby.
-      const levels=xs=>new Set(xs.filter(p=>p.mm>peak*.08&&p.mm<peak*.92).map(p=>p.mm)).size;
-      if(levels(r.slice(0,hi))<2||levels(r.slice(lo+1))<2)continue;
-      let drop=0,high=0,rebound=0,low=peak;
-      for(let n=hi;n<=lo;n++){
-        const v=r[n].mm;
-        high=Math.max(high,v);drop=Math.max(drop,high-v);
-      }
-      for(let n=lo;n<r.length;n++){
-        low=Math.min(low,r[n].mm);rebound=Math.max(rebound,r[n].mm-low);
-      }
-      if(drop>.25||rebound>.25)continue;
-      lifts.push({key,down,up,click:e.t,r,drop,rebound,interval});
+      const result=invalid?'键程数据异常':inspect(e,i,key);
+      candidates.push(typeof result==='string'?{key,up,reason:result}:result);
     }
-    return lifts.length===1?lifts[0]:null;
+    const valid=candidates.filter(x=>!x.reason);
+    if(valid.length>1)for(const x of valid)x.reason='同次点击匹配多个动作';
+    return candidates;
   }
 
   // Score one AP/RT combination against the same raw movements. Interpolation
@@ -90,14 +106,20 @@
     return {down,up};
   }
   function axis(all,group,opts,coverage){
-    const list=all.filter(x=>group.includes(x.key));
-    const pairs=list.length, a=list.filter(x=>x.key===group[0]).length;
-    const summary={pairs,coverage:group.map(k=>coverage[k].size),strokes:{a,d:pairs-a},confidence:'低'};
+    const candidates=all.filter(x=>group.includes(x.key));
+    const complete=candidates.filter(x=>!x.reason);
+    const list=complete.filter(x=>x.tunable);
+    const counts=rows=>group.map(k=>rows.filter(x=>x.key===k).length);
+    const [a,d]=counts(complete),tuning=counts(list);
+    const rejected={};
+    for(const x of candidates)if(x.reason)rejected[x.reason]=(rejected[x.reason]||0)+1;
+    const summary={pairs:complete.length,coverage:group.map(k=>coverage[k].size),
+      strokes:{a,d},tuning,rejected,confidence:'低'};
     const fail=reason=>({...summary,ok:false,reason,notes:[],recommended:null});
     const missing=group.filter(k=>!coverage[k].size);
     if(missing.length)return fail('回放中缺少 '+missing.join('、').toUpperCase()+' 的非零键程。请逐键慢按，检查「连接诊断」。');
-    if(pairs<12||Math.min(a,pairs-a)<3)
-      return fail('需要 12 次独立的单键动作，两侧各至少 3 次。重叠、断流或回弹过程缺失的动作已排除。');
+    if(list.length<12||Math.min(...tuning)<3)
+      return fail('估算设置需 12 次可用动作，每键至少 3 次。请在松键后立即点击，尽量完整按下并回弹。');
     const margin=opts.preference==='stable'?.12:opts.preference==='speed'?.05:.08;
     const release=tick(Math.max(...list.map(x=>x.drop))+margin);
     const press=tick(Math.max(...list.map(x=>x.rebound))+margin);
@@ -125,16 +147,28 @@
     ]};
   }
   function analyze(events,opts={}){
-    const all=[],coverage={a:new Set(),d:new Set(),w:new Set(),s:new Set()};
+    const all=[],details=[],coverage={a:new Set(),d:new Set(),w:new Set(),s:new Set()};
     for(const e of Array.isArray(events)?events:[]){
       if(Array.isArray(e?.depths))for(const p of e.depths){
         if(keys.includes(p?.key)&&Number.isFinite(p.t)&&Number.isFinite(p.mm)&&p.mm>0&&p.mm<=3.5)
-          coverage[p.key].add(p.t);
+          coverage[p.key].add(Math.round(p.t*1000));
       }
-      const x=extract(e);
-      if(x&&!all.some(y=>y.key===x.key&&Math.abs(y.up-x.up)<20))all.push(x);
+      const candidates=extract(e);
+      details.push(candidates);
+      for(const x of candidates){
+        // Overlapping click windows can clip the same action differently.
+        // Prefer a complete observation and count each release only once.
+        const index=all.findIndex(y=>y.key===x.key&&Math.abs(y.up-x.up)<20);
+        if(index<0)all.push(x);
+        else if(all[index].reason&&!x.reason){
+          all[index].reason='重复松键';
+          all[index]=x;
+        }else x.reason='重复松键';
+      }
     }
-    return {ad:axis(all,['a','d'],opts,coverage),ws:axis(all,['w','s'],opts,coverage)};
+    const decisions=details.map(rows=>rows.map(x=>x.key.toUpperCase()+' · '+
+      (x.reason||(x.tunable?'完整动作':'完整动作（仅计数）'))).join('　｜　')||'点击前 240 ms 至后 100 ms 内无有效松键');
+    return {ad:axis(all,['a','d'],opts,coverage),ws:axis(all,['w','s'],opts,coverage),decisions};
   }
   return Object.freeze({analyze});
 });

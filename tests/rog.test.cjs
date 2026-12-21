@@ -38,13 +38,15 @@ test('ROG rejects missing, conflicting, sparse or switch-zero telemetry',()=>{
     e=>e.depths[4].mm=3.51,
     e=>e.depths[4].key='s',
     e=>e.depths[11].mm=0,
-    e=>e.samples.forEach(p=>p.w=1),
+    e=>e.samples.forEach(p=>p.w=Number(p.t>=e.t-320)),
     e=>e.depths.reverse(),
     e=>e.samples.forEach(p=>p.a=p.d=0),
     e=>e.depths.forEach(p=>p.mm=p.mm?3.5:0)
   ]){
     const events=group();events.forEach(mutate);
-    assert.equal(analyze(events).ad.recommended,null,String(mutate));
+    const axis=analyze(events).ad;
+    assert.equal(axis.recommended,null,String(mutate));
+    assert.equal(axis.pairs,0,String(mutate));
   }
 });
 test('ROG uses Windows for motion even with a switched or silent sensor',()=>{
@@ -52,9 +54,13 @@ test('ROG uses Windows for motion even with a switched or silent sensor',()=>{
   for(const e of events){e.samples.forEach(p=>p.w=1);e.depths.push({t:e.t,key:'w',mm:0});}
   const r=play.analyze(events,{rog:true,game:'cs2',travel:3.5});
   assert.equal(r.motion.before.outside,12);assert.equal(r.motion.after,null);
-  assert.equal(r.rog.ad.recommended,null);assert.equal(r.points[0].active,'W');
+  assert.ok(r.rog.ad.recommended);assert.equal(r.points[0].active,'W');
+  assert.equal(r.rog.ad.pairs,12);
+  assert.match(r.points[0].rogDecision,/A · 完整动作/);
   for(const e of events)e.depths=[];
-  assert.deepEqual(play.analyze(events,{rog:true,game:'cs2'}).motion,r.motion);
+  const silent=play.analyze(events,{rog:true,game:'cs2'});
+  assert.deepEqual(silent.motion,r.motion);
+  assert.equal(silent.rog.ad.recommended,null);
 });
 test('ROG UI decodes only WASD, hides switch-zero and preserves raw CSV',()=>{
   const samples=[{t:990,a:1,d:0,w:0,s:0}];
@@ -78,4 +84,95 @@ test('75 HE distinguishes absent reports, incomplete actions and a quiet device'
   assert.equal(ui.rogStatus({seen:1,age:5000,missing:0}),'等待变化');
   assert.equal(ui.rogStatus({seen:1,age:5000,missing:10}),'DS 缺键程');
   assert.equal(ui.rogStatus({seen:15,age:10,missing:0}),'键程 4/4');
+});
+
+test('ROG accepts a held background key while keeping new overlap rejected',()=>{
+  const e=event(0,'a');
+  for(const p of e.samples)p.d=1;
+  const held=analyze([e],{}).ad;
+  assert.equal(held.pairs,1);
+  assert.equal(held.strokes.a,1);
+  assert.equal(held.strokes.d,0);
+  const overlap=event(0,'a');
+  for(const p of overlap.samples)if(p.t>=overlap.t-80)p.d=1;
+  assert.equal(analyze([overlap],{}).ad.pairs,0);
+});
+
+test('75 HE handles background switch-zero but rejects actual channel conflicts on both axes',()=>{
+  const events=group(24,'adws');
+  for(const e of events){
+    const k='ad'.includes(e.depths[1].key)?'w':'a';
+    for(const p of e.samples)p[k]=1;
+    e.depths.splice(4,0,{t:e.depths[4].t-1,key:k,mm:0});
+  }
+  const r=analyze(events);
+  for(const axis of [r.ad,r.ws]){
+    assert.ok(axis.ok);
+    assert.deepEqual(axis.coverage,[234,234]);
+    assert.deepEqual(axis.tuning,[6,6]);
+  }
+  for(const e of events)e.depths[4].mm=.01;
+  const conflict=analyze(events);
+  for(const axis of [conflict.ad,conflict.ws]){
+    assert.equal(axis.pairs,0);
+    assert.equal(axis.rejected['键程切换到其他键'],12);
+  }
+});
+
+test('75 HE short D counter-strafe after A can count without qualifying for tuning',()=>{
+  const events=group();
+  for(const e of events){
+    const key=e.depths[1].key,other=key==='d'?'a':'d';
+    for(const p of e.samples){
+      const x=p.t-e.t;
+      p[other]=Number(x>=-340&&x< -84);
+      p[key]=Number(x< -352||x>=-104&&x< -4);
+    }
+    e.depths=[{t:e.t-116,key:other,mm:0},...[0,.9,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,3.5,.9,0]
+      .map((mm,i)=>({t:e.t-114+i*10,key,mm}))];
+  }
+  const r=analyze(events);
+  assert.equal(r.ad.pairs,12);
+  assert.deepEqual(r.ad.tuning,[0,0]);
+  assert.equal(r.ad.recommended,null);
+  assert.equal(r.ad.rejected['按键交叠或复按'],12);
+  assert.match(r.decisions[1],/D · 完整动作（仅计数）/);
+  for(const e of events)e.depths.at(-2).mm=3.5;
+  assert.equal(analyze(events).ad.pairs,0);
+});
+
+test('75 HE reports exclusions once per release, preserves clipped-window recovery',()=>{
+  const events=group(6);
+  events[0].depths.splice(10,8);
+  events[1].depths.at(-2).mm=3.5;
+  events[2].depths.forEach(p=>p.mm*=.1);
+  events[3].samples.forEach(p=>p.w=Number(p.t>=events[3].t-200));
+  events[4].samples.forEach(p=>p.a=0);
+  const clipped={...events[5],samples:events[5].samples.slice(60)};
+  const r=analyze([clipped,...events,events[0],events[5]]);
+  assert.deepEqual(r.ad.rejected,{'采样不足或断流':1,'回弹未确认':1,'峰值不足':1,'按键交叠或复按':1});
+  assert.equal(r.ad.pairs,1);
+  assert.match(r.decisions[0],/重复松键/);
+  assert.match(r.decisions[5],/无有效松键/);
+  assert.match(r.decisions.at(-1),/重复松键/);
+});
+
+test('75 HE rejects same-key retriggers, ambiguous clicks and early switch-zero',()=>{
+  const a=event(0,'a');
+  for(const p of a.samples)if(p.t>=a.t-96)p.a=1;
+  assert.equal(analyze([a]).ad.pairs,0);
+  const b=event(0,'d');
+  b.depths[11].mm=0;
+  assert.equal(analyze([b]).ad.pairs,0);
+  const e=event(0,'a');
+  for(const p of e.samples){
+    const x=p.t-e.t;
+    p.a=Number(x>=-440&&x< -220);
+    p.d=Number(x>=-120&&x<60);
+  }
+  e.depths=[];
+  for(const [key,start,end] of [['a',-460,-170],['d',-140,110]]){
+    for(let x=start;x<=end;x+=10)e.depths.push({t:e.t+x,key,mm:Math.min(3.5,(x-start)*.07,(end-x)*.07)});
+  }
+  assert.equal(analyze([e]).ad.rejected['同次点击匹配多个动作'],2);
 });

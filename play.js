@@ -438,7 +438,9 @@
       '模拟使用可调整的移速上限与判定阈值。硬件扫描、鼠标和系统延迟都会影响结果。'];
     let rog=null;
     if(opts.rog){
-      rog=rogAnalysis.analyze(items.map(i=>i.evt),opts);
+      const {ad,ws,decisions}=rogAnalysis.analyze(items.map(i=>i.evt),opts);
+      rog={ad,ws};
+      points.forEach((point,i)=>point.rogDecision=decisions[i]);
       notes.push('ROG 75 HE 仅上报一个活动键。移速按 Windows 四键状态回放，键程独立筛选。没有读取板载设置，不预测调整后的移速。');
     }else if(opts.digital)notes.push('通用模式只读取 Windows WASD 开关状态，无毫米键程或 RT 建议。');
     else notes.push('分别优化 A/D、W/S，同组共用建议值。调整一组时另一组保留原配置，随后再对两组建议同时回放。');

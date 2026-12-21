@@ -118,7 +118,7 @@ namespace keyboardLab
                 Count++;Sensor=path;Size=c.Input;
             }
             internal string Describe(string status){
-                return "keyboardLab 2.2.2 / ROG ACE 75 HE\r\nASUS PID  "+
+                return "keyboardLab 2.2.3 / ROG ACE 75 HE\r\nASUS PID  "+
                     (ids.Count==0?"none":String.Join(", ",ids))+"\r\nM705 (0B05:1C7D)  "+Found+
                     " HID\r\n"+lines.ToString()+status;
             }
@@ -197,7 +197,7 @@ namespace keyboardLab
         }
 
         internal static RogHid Open(Func<bool> cancelled, out string diagnostic) {
-            diagnostic="keyboardLab 2.2.2 / ROG ACE 75 HE\r\nHID enumeration failed";
+            diagnostic="keyboardLab 2.2.3 / ROG ACE 75 HE\r\nHID enumeration failed";
             for(int attempt=1;;attempt++){
                 if(cancelled())throw new OperationCanceledException();
                 var scan=Inspect();
