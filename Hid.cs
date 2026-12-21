@@ -379,7 +379,7 @@ namespace keyboardLab
         [DllImport("setupapi.dll")] static extern bool SetupDiEnumDeviceInterfaces(IntPtr list, IntPtr item, ref Guid g, uint n, ref InterfaceData info);
         [DllImport("setupapi.dll")] static extern bool SetupDiGetDeviceInterfaceDetailW(IntPtr list, ref InterfaceData info, IntPtr detail, int size, out int needed, IntPtr item);
         [DllImport("setupapi.dll")] static extern bool SetupDiDestroyDeviceInfoList(IntPtr list);
-        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true)]
+        [DllImport("kernel32.dll", CharSet = CharSet.Unicode, ExactSpelling = true, SetLastError = true)]
         internal static extern SafeFileHandle CreateFileW(string path, uint access, uint share, IntPtr security, uint mode, uint flags, IntPtr template);
         [DllImport("kernel32.dll")] internal static extern bool CancelIoEx(SafeFileHandle file, IntPtr overlap);
     }

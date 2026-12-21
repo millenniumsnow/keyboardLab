@@ -23,7 +23,7 @@
   </div>
 </header>
 <main class="wrap">
-  <aside id="notice" hidden><i data-i="CircleAlert"></i><span></span><button id="try-hfx" hidden>连接 ACE HFX</button><button id="try-rog" hidden>连接 ROG 75 HE</button><button id="retry">重新连接</button><button id="fallback">使用通用 WASD</button></aside>
+  <aside id="notice" hidden><i data-i="CircleAlert"></i><span></span><button id="try-hfx" hidden>连接 ACE HFX</button><button id="try-rog" hidden>连接 ROG 75 HE</button><button id="rog-error" hidden>连接诊断</button><button id="retry">重新连接</button><button id="fallback">使用通用 WASD</button></aside>
   <section id="live">
     <div class="headline">
       <div><h1 id="live-title">实战急停分析</h1><p id="instruction">开始采集后切回游戏，记录横移松键和鼠标左键的时序。</p></div>
@@ -69,7 +69,7 @@
       <article class="settings">
         <div class="section-head">
           <h2><i data-i="Settings2"></i>触发设置</h2>
-          <button class="naked hub">ATK HUB<i data-i="ExternalLink"></i></button>
+          <button class="naked" id="rog-info" hidden>连接诊断</button><button class="naked hub">ATK HUB<i data-i="ExternalLink"></i></button>
         </div>
         <div id="live-table" class="settings-table"></div>
         <div id="hint"><i data-i="Lightbulb"></i><span>完成测试后，查看适合你的触发行程。</span></div>

@@ -24,7 +24,9 @@ Windows 上的 WASD 急停分析工具。选择 CS2 或无畏契约，正常对�
 
 **HFX 使用前请保存工作并关闭 Gear Link。** 临时工厂测试模式可能短暂中断输入或影响第 7 个配置，长时间运行风险未知。建议先备份配置。请对照 Gear Link 和实体 RT 开关手填参数。预览限 60 秒，开始采集后持续到结束，结束时程序尝试退出测试模式。强制结束程序或退出异常后请拔插键盘。只需要开关时序时，可直接选择通用 WASD，避开工厂模式。
 
-ROG 75 HE 需手动选择，连接时会尝试临时请求键程通知，断开时尝试撤销。固件一次只上报一个活动键，按住多键时用 Windows 状态估算移速。详见[型号、验证状态和排错](Devices.md)。
+**75 HE 连接排错**　退出奥创和 Gear Link 的设备页面，拔插键盘后 USB 直连。在设备菜单手动选择 75 HE，依次慢按 WASD，确认出现「已收到键程」。连接失败或一直等待键程时，点击「连接诊断」复制接口信息反馈。
+
+ROG 75 HE 连接时会尝试临时请求键程通知，断开时尝试撤销。固件一次只上报一个活动键，按住多键时用 Windows 状态估算移速。详见[型号、验证状态和排错](Devices.md)。
 
 ## 报告示例
 
@@ -54,7 +56,7 @@ ROG 75 HE 需手动选择，连接时会尝试临时请求键程通知，断开�
 - `test.ps1` 运行合成数据测试和 C# 接口、采集器测试，不发送系统输入。
 - `build.ps1` 生成 `keyboardLab.exe`，内嵌前端和资源。保留同级 `lib` 文件夹。
 - `package.ps1` 重新编译，在 `dist` 生成干净的 GitHub 源码包与含对应源码的 Windows 便携包。使用明确的文件清单，不打包诊断、真实对局或开发缓存。
-- 可选的本机诊断为 `.\keyboardLab.exe --verify`（ATK / Fuzzy）和 `.\keyboardLab.exe --verify-digital`（Windows 通用输入）。诊断会连接设备、重新连接、用合成事件检查分析器并输出本地截图和文本。硬件诊断没有参加 CI。运行 `.\keyboardLab.exe --verify-rog` 可检查 75 HE 页面、报告及 CSV。运行 `.\keyboardLab.exe --verify-hfx` 可检查 HFX 参数表、四键分析和报告。两项 ROG 自检均使用合成数据，不打开键盘接口。
+- 可选的本机诊断为 `.\keyboardLab.exe --verify`（ATK / Fuzzy）和 `.\keyboardLab.exe --verify-digital`（Windows 通用输入）。诊断会连接设备、重新连接、用合成事件检查分析器并输出本地截图和文本。硬件诊断没有参加 CI。运行 `.\keyboardLab.exe --verify-rog` 可模拟 75 HE 接口占用、诊断、重连、报告及 CSV。运行 `.\keyboardLab.exe --verify-hfx` 可检查 HFX 参数表、四键分析和报告。两项 ROG 自检均使用合成数据，不打开键盘接口。
 
 ## 项目结构
 

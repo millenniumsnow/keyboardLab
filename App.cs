@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("keyboardLab")]
 [assembly: AssemblyProduct("keyboardLab")]
 [assembly: AssemblyDescription("WASD movement and click timing analysis")]
-[assembly: AssemblyVersion("2.2.0.0")]
-[assembly: AssemblyFileVersion("2.2.0.0")]
+[assembly: AssemblyVersion("2.2.1.0")]
+[assembly: AssemblyFileVersion("2.2.1.0")]
 
 namespace keyboardLab
 {
@@ -188,10 +188,10 @@ namespace keyboardLab
                 try {
                     StopPlay(false);
                     long origin=Interlocked.Read(ref sessionOrigin);
-                    if(hfxActive) {
+                    if(hfxActive||rogActive) {
                         origin=Stopwatch.GetTimestamp();
-                        Interlocked.Exchange(ref hfxPlayStart,origin);
-                        hfxRecording=true;
+                        Interlocked.Exchange(ref previewPlayStart,origin);
+                        if(hfxActive)hfxRecording=true;
                     }
                     var live=new PlayRecorder(Handle,origin,cmd.Split(':')[1],cmd.EndsWith(":all"));
                     mouse=new MouseInput(Handle);
@@ -268,8 +268,8 @@ namespace keyboardLab
         }
         readonly object readerLock=new object();
         Thread lastWorker;
-        volatile bool hfxActive,hfxRecording,hfxExitFailed,hfxStop;
-        long hfxPlayStart;
+        volatile bool rogActive,hfxActive,hfxRecording,hfxExitFailed,hfxStop;
+        long previewPlayStart;
         void HfxCleanupFailed() {
             hfxExitFailed=true;
             try {BeginInvoke((Action)(()=>{
@@ -284,9 +284,13 @@ namespace keyboardLab
         }
         void ReadKeyboard(int id,string device) {
             var json = new JavaScriptSerializer();
+            string diagnostic=null;
             try {
                 if(Program.CheckRog) {
-                    Send(id,json.Serialize(new {type="config",config=RogConfig(true),verify,syntheticRog=true}));
+                    if(device!="connect:rog")
+                        Send(id,json.Serialize(new {type="error",message=RogHid.ReadError(32),diagnostic="Synthetic M705 / Win32 32",syntheticRog=true}));
+                    else
+                        Send(id,json.Serialize(new {type="config",config=RogConfig(true),verify,syntheticRog=true,diagnostic="Synthetic M705 / read 22 B"}));
                     return;
                 }
                 if(Program.CheckHfx) {
@@ -298,15 +302,15 @@ namespace keyboardLab
                 bool digital=Program.CheckDigital || device=="connect:digital" || isRog;
                 using(var keyboard = hfx ? (IKeyboard)HfxHid.Start(HfxPort.Open(),HfxCleanupFailed,()=>id!=Generation) :
                     digital ? (IKeyboard)new DigitalKeyboard() : FuzzyHid.Open())
-                using(var rog = isRog ? RogHid.Open() : null) {
+                using(var rog = isRog ? RogHid.Open(()=>id!=Generation,out diagnostic) : null) {
                     var config=isRog ? RogConfig(rog.Subscribed) : keyboard.GetConfig();
                     long start=Stopwatch.GetTimestamp();
                     if(id!=Generation)return;
                     hfxRecording=false;
                     hfxStop=false;
-                    hfxActive=hfx;
+                    hfxActive=hfx;rogActive=isRog;
                     Interlocked.Exchange(ref sessionOrigin,start);
-                    Send(id,json.Serialize(new {type="config",config,verify}));
+                    Send(id,json.Serialize(new {type="config",config,verify,diagnostic}));
                     var buffer=new StringBuilder(768);
                     var depths=new StringBuilder(256);
                     long last=0,status=0,lastDepth=0,lastRefresh=0;
@@ -338,7 +342,7 @@ namespace keyboardLab
                             live.Add(now,a,d,w,s);
                             if(us-status>240000 && !minimized){
                                 status=us;
-                                long shift=hfx?(long)((Interlocked.Read(ref hfxPlayStart)-start)*(1000000.0/Stopwatch.Frequency)):0;
+                                long shift=(hfx||isRog)?(long)((Interlocked.Read(ref previewPlayStart)-start)*(1000000.0/Stopwatch.Frequency)):0;
                                 Send(id,json.Serialize(live.Progress(now,shift)));
                             }
                             if(minimized){buffer.Clear();depths.Clear();last=us;continue;}
@@ -353,8 +357,8 @@ namespace keyboardLab
                     }
                 }
             } catch(Exception ex) {
-                Send(id,json.Serialize(new {type="error", message=ex.Message}));
-            } finally { hfxActive=false;hfxRecording=false; }
+                Send(id,json.Serialize(new {type="error", message=ex.Message,diagnostic}));
+            } finally { rogActive=false;hfxActive=false;hfxRecording=false; }
         }
     }
 }

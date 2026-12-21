@@ -88,7 +88,8 @@ function showTable(cfg){
   $('.monitor h2').innerHTML=icon('AudioLines')+(digital?'实时按键':'实时键程');
   $('.chart h2').innerHTML=icon('ChartSpline')+(digital?'按键状态':'键程曲线');
   $('.settings h2').innerHTML=icon('Settings2')+(cfg?.hfx?'回放设置 · 手填':rog?'键程信号':digital?'通用开关模式':'触发设置');
-  $('.settings .hub').hidden=digital||!!cfg?.hfx||(!cfg&&deviceMode==='hfx');
+  $('.settings .hub').hidden=digital||!!cfg?.hfx||(!cfg&&['hfx','rog'].includes(deviceMode));
+  $('#rog-info').hidden=!cfg?.rog||!rogDiagnostic;
   $('#live-table').innerHTML=rog?rogTable():digital?'<div class="digital-help">读取 Windows 的 W、A、S、D 按下和松开状态。可回放移动速度和左键时序。<br>当前模式没有模拟深度，无法推荐触发行程或 RT。</div>':
     '<div class="table-row"><span>当前 · mm</span>'+channels.map(k=>'<span><b class="pill k-'+k+'">'+k.toUpperCase()+'</b></span>').join('')+'</div>'+
     params.map(([key,name,ic])=>'<div class="table-row"><span class="keylabel">'+icon(ic)+name+'</span>'+channels.map(k=>'<strong>'+(!cfg?.[k]?'—':key!=='actuation'&&!cfg[k].on?'关闭':mm(cfg[k][key]))+'</strong>').join('')+'</div>').join('');
@@ -97,7 +98,8 @@ function showTable(cfg){
   $('#threshold').hidden=digital||rog;
 }
 function warn(text){
-  $('#try-hfx').hidden=!bridge||deviceMode==='hfx'||!text;
+  $('#try-hfx').hidden=!bridge||deviceMode==='hfx'||deviceMode==='rog'||!text;
+  $('#rog-error').hidden=!text||!rogDiagnostic||deviceMode!=='rog';
   $('#try-rog').hidden=!bridge||deviceMode==='rog'||!text;$('#notice').hidden=!text;$('#notice span').textContent=text;$('#retry').hidden=!bridge||!text;$('#fallback').hidden=!bridge||deviceMode==='digital'||!text;
 }
 function setHint(text,link=false){
@@ -114,7 +116,7 @@ function resetRun(){
 function disconnect(){
   awaitingStart=false;
   clickTimes=[];pendingClicks=[];
-  clearInterval(demoTimer);clearRog();
+  clearInterval(demoTimer);clearRog();rogDiagnostic='';
   if(source==='real')send('disconnect');
   connected=false;source='idle';config=null;series=[];capture=null;
   $('#pref').hidden=false;
@@ -126,6 +128,7 @@ function connect(){
   disconnect();source='real';$('#dname').textContent='连接中';warn('');send(deviceMode==='rog'?'connect:rog':deviceMode==='digital'?'connect:digital':'connect')
 }
 $('#try-hfx').onclick=hfxSetup;
+$('#rog-error').onclick=$('#rog-info').onclick=showRogDiagnostic;
 $('#try-rog').onclick=()=>{deviceMode='rog';connect()};
 $('#retry').onclick=connect;
 $('#fallback').onclick=()=>{deviceMode='digital';connect()};
@@ -137,7 +140,7 @@ function ready(cfg){
   showTable(cfg);
   $('#pref').hidden=!!cfg.digital&&!cfg.rog;
   $('#device').className='device '+(source==='real'?'online':'demo');
-  $('#dname').textContent=source==='real'?cfg.name:'示例模式';
+  $('#dname').textContent=cfg.rog?'75 HE · 等待键程':source==='real'?cfg.name:'示例模式';
   lastRate=0;lastCount=0;resetRun();warn('');draw();
 }
 const caps=['A','D','W','S'].map(k=>{
@@ -231,6 +234,7 @@ bridge?.addEventListener('message',e=>{
   if(data.type==='config'){
     if(data.syntheticHfx&&data.setup){verifyHfxSetup();return}
     verify=data.verify&&!data.syntheticRog&&!data.syntheticHfx;
+    rogDiagnostic=data.diagnostic||'';
     ready(data.config.hfx?{...data.config,...hfxProfile}:data.config);
     if(data.syntheticHfx){verifyHfx();return}
     if(data.syntheticRog){verifyRog();return}
@@ -239,7 +243,10 @@ bridge?.addEventListener('message',e=>{
   if(data.type==='error'){
     awaitingStart=false;
     checking=false;
-    const interrupted=!!capture;disconnect();warn(data.message+(interrupted?' 本次测试已中止。':''));
+    if(data.syntheticRog)deviceMode='rog';
+    const interrupted=!!capture;disconnect();rogDiagnostic=data.diagnostic||'';
+    warn(data.message+(interrupted?' 本次测试已中止。':''));
+    if(data.syntheticRog)verifyRogProblem();
   }
   if(data.type==='samples'){
     const values=data.values,b=[];
@@ -276,7 +283,7 @@ let awaitingStart=false;
 function startTest(){
   if(checking||capture)return;
   if(!connected){if(deviceMode==='hfx')hfxSetup();return}
-  if(config.hfx){beginCapture();return}
+  if(config.hfx||config.rog){beginCapture();return}
   if(source==='real'){
     connect();
     awaitingStart=true;

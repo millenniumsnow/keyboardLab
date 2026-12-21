@@ -66,7 +66,7 @@ function onPlay(data){
   }
   if(data.type==='playStatus'){
     clickTimes.push(...data.markers.map(t=>t/1000));
-    clickTimes=clickTimes.filter(t=>t>data.elapsed+(capture.config.hfx?capture.start:0)-12500);
+    clickTimes=clickTimes.filter(t=>t>data.elapsed+(capture.config.hfx||capture.config.rog?capture.start:0)-12500);
     showProgress(data.elapsed,data.clicks,data.windows,data.focused);
     capture.windows=data.windows;capture.clicks=data.clicks;
   }
