@@ -15,8 +15,8 @@ using Microsoft.Web.WebView2.WinForms;
 [assembly: AssemblyTitle("keyboardLab")]
 [assembly: AssemblyProduct("keyboardLab")]
 [assembly: AssemblyDescription("WASD movement and click timing analysis")]
-[assembly: AssemblyVersion("2.2.1.0")]
-[assembly: AssemblyFileVersion("2.2.1.0")]
+[assembly: AssemblyVersion("2.2.2.0")]
+[assembly: AssemblyFileVersion("2.2.2.0")]
 
 namespace keyboardLab
 {
@@ -313,7 +313,8 @@ namespace keyboardLab
                     Send(id,json.Serialize(new {type="config",config,verify,diagnostic}));
                     var buffer=new StringBuilder(768);
                     var depths=new StringBuilder(256);
-                    long last=0,status=0,lastDepth=0,lastRefresh=0;
+                    long last=0,status=0,lastDepth=0,lastRefresh=0,lastSignal=-250000;
+                    var signal=isRog?new RogHid.Signal():null;
                     while(id==Generation && !(hfx&&hfxStop)) {
                         int a,d,w,s;
                         keyboard.ReadDepth(out a,out d,out w,out s);
@@ -329,13 +330,20 @@ namespace keyboardLab
                             for(int i=0;i<32 && rog.TryRead(out key,out microns);i++) {
                                 long arrived=Stopwatch.GetTimestamp();
                                 lastDepth=(long)((arrived-start)*(1000000.0/Stopwatch.Frequency));
+                                signal.Observe(lastDepth,key,microns);
                                 if(live!=null)live.AddDepth(arrived,key,microns);
                                 if(depths.Length>0)depths.Append(',');
                                 depths.Append(lastDepth).Append(',').Append(key).Append(',').Append(microns);
                             }
-                            if(rog.Subscribed && (a|d|w|s)!=0 && us-lastDepth>1500000 && us-lastRefresh>=5000000) {
-                                lastRefresh=us;
-                                rog.Refresh();
+                            signal.Tick(us,(a>0?1:0)|(d>0?2:0)|(w>0?4:0)|(s>0?8:0));
+                            if(id!=Generation)break;
+                            rog.Update(us,signal,ref lastRefresh);
+                            if(!minimized && us-lastSignal>=250000){
+                                lastSignal=us;
+                                diagnostic=rog.Diagnostic;
+                                Send(id,json.Serialize(new {type="rogSignal",diagnostic,subscribed=rog.Subscribed,
+                                    counts=signal.Counts,missing=signal.Missing,seen=signal.Seen,
+                                    age=signal.LastPositive<0?-1:Math.Max(0,(us-signal.LastPositive)/1000)}));
                             }
                         }
                         if(live!=null){

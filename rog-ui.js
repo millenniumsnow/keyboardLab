@@ -1,18 +1,43 @@
 // SPDX-License-Identifier: GPL-3.0-only
 'use strict';
 // A sparse timeline of actual 75 HE reports lives alongside Windows key states.
-let rogSeries=[],frozenRog=null,rogViewDepth=false,rogStats={},rogTimes=[],rogPressedSince=null,rogWarning=false;
-let rogConfirmed=false;
+let rogSeries=[],frozenRog=null,rogViewDepth=false,rogStats={},rogTimes=[],rogWarning=false;
+let rogSignal=null;
+function rogStatus(s){
+  if(!s)return '等待键程';
+  const names=mask=>['A','D','W','S'].filter((k,i)=>mask&(1<<i)).join('');
+  if(s.missing)return names(s.missing)+' 缺键程';
+  if(!s.seen)return '等待键程';
+  if(s.age>1500)return '等待变化';
+  return '键程 '+names(s.seen).length+'/4';
+}
+function updateRogSignal(s){
+  if(!config?.rog)return;
+  rogSignal=s;
+  if(s.diagnostic)rogDiagnostic=s.diagnostic;
+  $('#dname').textContent='75 HE · '+rogStatus(s);
+  $('#device').classList.toggle('partial',!!s.missing);
+  $('#travel-info').textContent='实验适配　·　3.50 mm　·　'+(s.subscribed?'已请求临时键程通知':'仅监听，详见连接诊断');
+  if(s.missing){
+    if(!rogWarning&&!$('#hint a'))setHint('缺少非零键程。请逐键慢按并查看「连接诊断」。');
+    rogWarning=true;
+  }else if(rogWarning){
+    if(!$('#hint a'))setHint('已收到键程。多键同时按下时只显示有报告的键。');
+    rogWarning=false;
+  }
+}
+
 let rogDiagnostic='',rogCheck=false;
 function showRogDiagnostic(){
   if(!rogDiagnostic)return;
-  const received=Object.values(rogStats).some(x=>x.peak>0);
-  const state=!connected?'未连接':received?'已收到 WASD 非零键程':'已打开接口，尚未收到非零键程';
-  const info=rogDiagnostic+'\r\n'+state;
+  const received=connected&&rogSignal?.seen===15&&!rogSignal.missing;
+  const state=!connected?'未连接':received?'四键均有非零键程记录':rogStatus(rogSignal);
+  const totals=rogSignal?'\r\n非零键程报告  '+channels.map((k,i)=>k.toUpperCase()+' '+rogSignal.counts[i]).join('  '):'';
+  const info=rogDiagnostic+'\r\n'+state+totals;
   openDialog('75 HE · 连接诊断',
     '<div class="guide"><strong>'+state+'</strong><br>'+(received?'已验证非零键程报告。逐个慢按四键，可在「键程信号」中检查各键峰值和中间读数。':'请退出奥创和 Gear Link 的设备页面，拔插键盘并用 USB 直连。重新连接后，依次慢按 W、A、S、D。')+'</div>'+
     '<h3>反馈信息</h3><textarea id="rog-log" aria-label="75 HE 诊断信息" readonly spellcheck="false"></textarea>'+
-    '<p class="explanation">仅包含接口参数、华硕设备型号编号与状态。无序列号、设备路径和按键内容，不会自动发送。</p>'+
+    '<p class="explanation">包含接口参数、华硕设备型号编号、状态与四键报告计数。无序列号、设备路径和按键时序，不会自动发送。</p>'+
     '<div class="actions"><button class="secondary" id="rog-close">关闭</button><button class="primary" data-copy-rog>复制诊断信息</button></div>');
   const log=$('#rog-log');
   log.value=info;
@@ -31,8 +56,8 @@ function verifyRogProblem(){
 const rogHelp='<h3>ROG 魔导士 ACE 75 HE · 实验适配</h3><p>设备一次只上报一个活动键。请用 USB 连接，逐个慢按 WASD，检查峰值和中间读数。若按键有反应而键程一直为空，请退出奥创和 Gear Link 后重新插拔，再查看「连接诊断」。设备菜单可以切换通用模式。</p>'+
   '<p>移速使用 Windows 四键开关状态。键程曲线空白表示没有读数。只用完整、独立的单键动作估算试用值，未读取板载配置。切键时的归零可能不是松键。</p>';
 function clearRog(){
-  rogConfirmed=false;
-  rogSeries=[];frozenRog=null;rogStats={};rogTimes=[];rogPressedSince=null;rogWarning=false;
+  rogSignal=null;
+  rogSeries=[];frozenRog=null;rogStats={};rogTimes=[];rogWarning=false;
 }
 function decodeDepths(raw,origin=0){
   const out=[];
@@ -61,10 +86,6 @@ function rogTable(){
 }
 function feedRog(cur,reports){
   for(const p of reports){
-    if(!rogConfirmed&&p.mm>0){
-      rogConfirmed=true;
-      $('#dname').textContent='75 HE · 已收到键程';
-    }
     const stats=rogStats[p.key]??={peak:0,levels:new Set()};
     stats.peak=Math.max(stats.peak,p.mm);
     if(p.mm>0&&p.mm<3.5)stats.levels.add(p.mm);
@@ -76,15 +97,6 @@ function feedRog(cur,reports){
   if(rogSeries[0]?.t<cur.t-12000)rogSeries=rogSeries.filter(p=>p.t>=cur.t-10500);
   while(rogTimes.length&&rogTimes[0]<=cur.t-1000)rogTimes.shift();
   if(page!=='live')return;
-  if(channels.some(k=>cur[k])&&!reports.length)rogPressedSince??=cur.t;
-  else rogPressedSince=null;
-  if(rogPressedSince!==null&&cur.t-rogPressedSince>1500&&!rogWarning){
-    setHint('未收到键程。请查看「连接诊断」，退出奥创和 Gear Link 后拔插重连。');
-    rogWarning=true;
-  }else if(rogWarning&&reports.some(p=>p.mm>0)){
-    setHint('已收到键程。多键同时按下时只显示有报告的键。');
-    rogWarning=false;
-  }
   $('#rate').textContent=rogTimes.length?rogTimes.length+' 条 / 秒':Object.keys(rogStats).length?'等待变化':'等待上报';
   channels.forEach((k,i)=>{
     const state=cur[k],stats=rogStats[k],last=stats?.last;
@@ -103,7 +115,7 @@ function rogPanels(axes){
   return '<div class="dashboard axes">'+[axes.ad,axes.ws].map((axis,i)=>{
     const title=i?'W / S · 纵移':'A / D · 横移';
     const heading='<div class="section-head"><h2>'+icon('SlidersHorizontal')+title+'</h2><span class="badge">'+axis.pairs+' 次完整动作</span></div>';
-    const counts='两侧样本 '+axis.strokes.a+' / '+axis.strokes.d;
+    const counts='完整动作 '+axis.strokes.a+' / '+axis.strokes.d+(axis.coverage?'　·　非零键程 '+axis.coverage.join(' / ')+' 条':'');
     if(!axis.ok)return '<article>'+heading+'<div class="guide">'+esc(axis.reason)+'</div><p class="explanation">'+counts+'　·　保留原设置</p></article>';
     return '<article>'+heading+'<div class="settings-table">'+
       '<div class="table-row"><span>参数</span><span>试用值</span><span>单位</span></div>'+
@@ -136,8 +148,12 @@ function verifyRog(){
   }
   for(const e of events.slice(0,4))feed(e.samples,e.depths);
   const status={synthetic:true,device:config.name,plot:rogSeries.length,peaks:channels.map(k=>rogStats[k]?.peak)};
+  updateRogSignal({seen:1,missing:2,counts:[7,0,0,0],age:3000,subscribed:false});
+  status.stale=$('#dname').textContent.includes('D 缺键程')&&$('#device').classList.contains('partial');
+  updateRogSignal({seen:15,missing:0,counts:[39,39,39,39],age:10,subscribed:true});
+  status.recovery=$('#dname').textContent.includes('4/4')&&!$('#device').classList.contains('partial');
   $('#rog-info').click();
-  status.diagnostics=!!(rogCheck&&$('dialog').open&&$('#rog-log')?.value.includes('read 22 B')&&$('#rog-log').value.includes('已收到 WASD'));
+  status.diagnostics=!!(rogCheck&&$('dialog').open&&$('#rog-log')?.value.includes('read 22 B')&&$('#rog-log').value.includes('D 39'));
   $('dialog').close();
   runAnalysis({events,game:'cs2',config},'balanced',result=>{
     try{

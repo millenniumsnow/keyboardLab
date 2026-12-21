@@ -65,3 +65,17 @@ test('ROG UI decodes only WASD, hides switch-zero and preserves raw CSV',()=>{
   assert.match(csv,/,hid,,,,,A,0.00,M705,cs2/);assert.match(csv,/,windows,1,0,0,0,,,M705,cs2/);
   assert.ok(csv.split('\r\n').every(x=>x.split(',').length===12));
 });
+
+test('75 HE distinguishes absent reports, incomplete actions and a quiet device',()=>{
+  const e=event(1,'a');
+  const result=analyze([e,{...e,t:e.t+20}]);
+  assert.deepEqual(result.ad.coverage,[39,0]);
+  assert.match(result.ad.reason,/缺少 D/);
+  assert.deepEqual(result.ws.coverage,[0,0]);
+  assert.match(result.ws.reason,/缺少 W、S/);
+  assert.match(analyze(group(2)).ad.reason,/12 次/);
+  assert.equal(ui.rogStatus({seen:1,age:20,missing:0}),'键程 1/4');
+  assert.equal(ui.rogStatus({seen:1,age:5000,missing:0}),'等待变化');
+  assert.equal(ui.rogStatus({seen:1,age:5000,missing:10}),'DS 缺键程');
+  assert.equal(ui.rogStatus({seen:15,age:10,missing:0}),'键程 4/4');
+});

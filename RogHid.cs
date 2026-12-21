@@ -18,8 +18,52 @@ namespace keyboardLab
         readonly byte[] input;
         readonly FileStream travel;
         FileStream control;
+        Scan scan;
+        long refreshStarted;
+        bool requested;
+        internal string Status {get;private set;}
+        internal int Attempts {get;private set;}
         IAsyncResult pending, refresh;
         internal bool Subscribed {get;private set;}
+
+        // Session counters run on the HID thread even while WebView is minimized.
+        // A silent keyboard at rest is normal. A Windows edge without a nearby
+        // nonzero HID reading is evidence of missing telemetry, never a depth.
+        internal sealed class Signal {
+            internal readonly int[] Counts=new int[4];
+            readonly long[] positive={-10000000,-10000000,-10000000,-10000000};
+            readonly long[] waiting={-1,-1,-1,-1};
+            int previous;
+            internal int Missing {get;private set;}
+            internal long LastPositive=-1,LastDown=-1;
+            internal int Seen;
+            internal void Observe(long now,int key,int depth){
+                int i="ADWS".IndexOf((char)key);
+                if(i<0 || depth<=0)return;
+                Counts[i]++;Seen|=1<<i;
+                LastPositive=positive[i]=now;
+                waiting[i]=-1;
+                Missing&=~(1<<i);
+            }
+            internal void Tick(long now,int mask){
+                for(int i=0;i<4;i++){
+                    int bit=1<<i;
+                    if((mask & ~previous & bit)!=0){
+                        LastDown=now;
+                        if(waiting[i]<0 && now-positive[i]>60000)waiting[i]=now;
+                    }
+                    if(waiting[i]>=0 && now-waiting[i]>=180000){
+                        Missing|=bit;
+                        waiting[i]=-1;
+                    }
+                }
+                previous=mask;
+            }
+            internal bool NeedsRetry(long now,long lastAttempt){
+                return Missing!=0 && LastDown>=0 && now-LastDown<2000000 &&
+                    (LastPositive<0 || now-LastPositive>1500000) && now-lastAttempt>=5000000;
+            }
+        }
 
         // Safe to display and copy: numeric descriptors only. Never include a
         // device path, serial number, instance identifier or any report bytes.
@@ -28,7 +72,18 @@ namespace keyboardLab
             readonly SortedSet<string> ids=new SortedSet<string>();
             internal int Found,Unknown,Controls,Best,Count,Size,Denied;
             internal string Sensor,Output;
-            internal bool CanNotify {get{return Count==1 && Controls==1 && Unknown==0 && Best>=2;}}
+            int deniedSibling,events;
+            bool knownPair,knownControl;
+            internal string BlockReason {
+                get {
+                    if(Count!=1 || Best<2)return "passive / event interface";
+                    if(Controls!=1)return "passive / controls "+Controls;
+                    if(Unknown>0 && !(Unknown==1 && deniedSibling==1 && events==1 && knownPair && knownControl))
+                        return "passive / unresolved HID "+Unknown;
+                    return null;
+                }
+            }
+            internal bool CanNotify {get{return BlockReason==null;}}
             internal void AddId(string path){
                 var m=Regex.Match(path,@"#VID_0B05&PID_([0-9A-F]{4})(?=[&#])",RegexOptions.IgnoreCase);
                 if(m.Success)ids.Add(m.Groups[1].Value.ToUpperInvariant());
@@ -42,6 +97,9 @@ namespace keyboardLab
                 string mi=Part(path,"MI_"),col=Part(path,"COL");
                 lines.Append("MI"+mi+" COL"+col+"  ");
                 if(error!=0 || a.Vendor!=0x0B05 || a.Product!=0x1C7D){
+                    // On M705 the protected MI02/COL04 sibling can return
+                    // ERROR_ACCESS_DENIED. Never use that handle for telemetry.
+                    if(error==5 && mi=="02" && col=="04")deniedSibling++;
                     Unknown++;
                     if(error==5 || error==32)Denied=error;
                     lines.AppendLine(error>0?"Win32 "+error:"identity unavailable");
@@ -51,13 +109,16 @@ namespace keyboardLab
                 bool cmd=Accepts(a.Vendor,a.Product,c.UsagePage,c.Usage,c.Input,c.Output,true);
                 lines.AppendLine(String.Format("v{0:X4} {1:X4}/{2:X4} in{3} out{4}{5}",a.Version,
                     c.UsagePage,c.Usage,c.Input,c.Output,cmd?" control":score>0?" event":""));
-                if(cmd){Controls++;Output=path;}
+                if(cmd){Controls++;Output=path;knownControl=mi=="01" && col=="--";}
+                if(score>0)events++;
                 if(score==0 || score<Best)return;
+                knownPair=mi=="02" && col=="03" && c.UsagePage==0xFFC0 &&
+                    (c.Usage==1 || c.Usage==10) && c.Output==0;
                 if(score>Best){Best=score;Count=0;}
                 Count++;Sensor=path;Size=c.Input;
             }
             internal string Describe(string status){
-                return "keyboardLab 2.2.1 / ROG ACE 75 HE\r\nASUS PID  "+
+                return "keyboardLab 2.2.2 / ROG ACE 75 HE\r\nASUS PID  "+
                     (ids.Count==0?"none":String.Join(", ",ids))+"\r\nM705 (0B05:1C7D)  "+Found+
                     " HID\r\n"+lines.ToString()+status;
             }
@@ -136,7 +197,7 @@ namespace keyboardLab
         }
 
         internal static RogHid Open(Func<bool> cancelled, out string diagnostic) {
-            diagnostic="keyboardLab 2.2.1 / ROG ACE 75 HE\r\nHID enumeration failed";
+            diagnostic="keyboardLab 2.2.2 / ROG ACE 75 HE\r\nHID enumeration failed";
             for(int attempt=1;;attempt++){
                 if(cancelled())throw new OperationCanceledException();
                 var scan=Inspect();
@@ -153,8 +214,9 @@ namespace keyboardLab
                 try {
                     session.Begin();
                     if(cancelled())throw new OperationCanceledException();
-                    string status=scan.CanNotify?session.Subscribe(scan):"passive";
-                    diagnostic=scan.Describe("read "+scan.Size+" B / "+status);
+                    session.scan=scan;
+                    session.Status=scan.BlockReason??session.Subscribe();
+                    diagnostic=session.Diagnostic;
                     return session;
                 } catch {session.Dispose();throw;}
             }
@@ -203,10 +265,10 @@ namespace keyboardLab
             byte[] b=Notify(enable);
             return control.BeginWrite(b,0,b.Length,null,null);
         }
-        static bool Finish(FileStream stream,IAsyncResult task,bool writing) {
+        static bool Finish(FileStream stream,IAsyncResult task,bool writing,int waitMs=250) {
             if(task==null)return true;
             // Cancel and drain overlapped I/O before releasing its buffers.
-            bool ready=task.IsCompleted || (writing && task.AsyncWaitHandle.WaitOne(250));
+            bool ready=task.IsCompleted || (writing && task.AsyncWaitHandle.WaitOne(waitMs));
             try {
                 if(!ready)FuzzyHid.CancelIoEx(stream.SafeFileHandle,IntPtr.Zero);
                 if(writing)stream.EndWrite(task);else stream.EndRead(task);
@@ -214,28 +276,53 @@ namespace keyboardLab
             } catch(IOException){return false;}
               catch(OperationCanceledException){return false;}
         }
-        string Subscribe(Scan scan) {
+        internal string Diagnostic {get{return scan.Describe("read "+scan.Size+" B / "+Status+" / requests "+Attempts);}}
+        string Subscribe() {
+            Attempts++;
             try {
                 int error;
                 control=Connect(scan,true,out error);
                 if(control==null)return "control unavailable ("+error+")";
                 Subscribed=Finish(control,Send(true),true);
+                requested=Subscribed;
+                if(!Subscribed){control.Dispose();control=null;}
                 return Subscribed?"notify requested":"notify failed";
             } catch(IOException){} catch(UnauthorizedAccessException){}
+            if(control!=null){control.Dispose();control=null;}
             return "control unavailable";
         }
-        internal void Refresh() {
-            if(!Subscribed || (refresh!=null && !refresh.IsCompleted))return;
-            try {
-                Finish(control,refresh,true);refresh=null;
+
+        // Retry even if the initial open/write failed. Poll pending writes
+        // without sleeping on the Windows input sampling thread.
+        internal void Update(long us,Signal signal,ref long lastAttempt) {
+            if(!scan.CanNotify)return;
+            if(refresh!=null){
+                if(!refresh.IsCompleted && us-refreshStarted<400000)return;
+                var task=refresh;refresh=null;
+                Subscribed=Finish(control,task,true,0);
+                requested|=Subscribed;
+                Status=Subscribed?"notify requested":"notify failed";
+                if(!Subscribed && !requested){control.Dispose();control=null;}
+            }
+            if(!signal.NeedsRetry(us,lastAttempt))return;
+            lastAttempt=us;Attempts++;
+            try{
+                if(control==null){
+                    int error;
+                    control=Connect(scan,true,out error);
+                    if(control==null){Status="control unavailable ("+error+")";return;}
+                }
+                refreshStarted=us;
                 refresh=Send(true);
-            } catch(IOException){}
+                Status="notify pending";
+            }catch(IOException){Status="notify failed";Subscribed=false;}
+             catch(UnauthorizedAccessException){Status="control denied";Subscribed=false;}
         }
         public void Dispose() {
             if(control!=null) {
                 try {
-                    Finish(control,refresh,true);
-                    if(Subscribed)Finish(control,Send(false),true);
+                    if(refresh!=null && Finish(control,refresh,true))requested=true;
+                    if(requested)Finish(control,Send(false),true);
                 } catch(IOException){} finally {control.Dispose();control=null;}
             }
             try {Finish(travel,pending,false);pending=null;}

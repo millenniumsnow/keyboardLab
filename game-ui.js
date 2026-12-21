@@ -56,6 +56,7 @@ function showProgress(elapsed,clicks,count,focused){
   const label=capture.demo?'模拟采集':focused?'后台采集中':'等待切回'+(scopeAll?'外部窗口':games[game]);
   $('#game-caption').textContent=label+'　·　'+gameTime(elapsed)+'　·　'+clicks+' 组点击　·　'+count+' 段回放';
   $('#instruction').textContent=capture.demo?'示例数据正在播放，完成后自动展示报告。':'采集期间可最小化，回到此处点击「结束采集」。';
+  if(capture.config.rog&&rogWarning){setHint('缺少非零键程。请逐键慢按并查看「连接诊断」。');return}
   if(count>0)setHint(count>=20?'已保留 '+count+' 段回放，可随时结束分析。':'已记录点击，建议至少收集 20 段。');
 }
 function onPlay(data){

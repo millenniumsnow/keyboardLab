@@ -89,11 +89,13 @@
     if(!Number.isFinite(up)||up-down<30||up<stroke.up-40||down>stroke.down+40)return null;
     return {down,up};
   }
-  function axis(all,group,opts){
+  function axis(all,group,opts,coverage){
     const list=all.filter(x=>group.includes(x.key));
     const pairs=list.length, a=list.filter(x=>x.key===group[0]).length;
-    const summary={pairs,strokes:{a,d:pairs-a},confidence:'低'};
+    const summary={pairs,coverage:group.map(k=>coverage[k].size),strokes:{a,d:pairs-a},confidence:'低'};
     const fail=reason=>({...summary,ok:false,reason,notes:[],recommended:null});
+    const missing=group.filter(k=>!coverage[k].size);
+    if(missing.length)return fail('回放中缺少 '+missing.join('、').toUpperCase()+' 的非零键程。请逐键慢按，检查「连接诊断」。');
     if(pairs<12||Math.min(a,pairs-a)<3)
       return fail('需要 12 次独立的单键动作，两侧各至少 3 次。重叠、断流或回弹过程缺失的动作已排除。');
     const margin=opts.preference==='stable'?.12:opts.preference==='speed'?.05:.08;
@@ -123,12 +125,16 @@
     ]};
   }
   function analyze(events,opts={}){
-    const all=[];
+    const all=[],coverage={a:new Set(),d:new Set(),w:new Set(),s:new Set()};
     for(const e of Array.isArray(events)?events:[]){
+      if(Array.isArray(e?.depths))for(const p of e.depths){
+        if(keys.includes(p?.key)&&Number.isFinite(p.t)&&Number.isFinite(p.mm)&&p.mm>0&&p.mm<=3.5)
+          coverage[p.key].add(p.t);
+      }
       const x=extract(e);
       if(x&&!all.some(y=>y.key===x.key&&Math.abs(y.up-x.up)<20))all.push(x);
     }
-    return {ad:axis(all,['a','d'],opts),ws:axis(all,['w','s'],opts)};
+    return {ad:axis(all,['a','d'],opts,coverage),ws:axis(all,['w','s'],opts,coverage)};
   }
   return Object.freeze({analyze});
 });

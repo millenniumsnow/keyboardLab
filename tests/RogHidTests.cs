@@ -42,6 +42,38 @@ class RogHidTests {
         Check(!RogHid.Accepts(0xb05,0x1b7e,0xffc0,1,21,0,false),"HFX excluded");
         Check(!RogHid.Accepts(0xb05,0x1c7d,0xffc0,10,65,65,false),"control length");
         Check(!RogHid.Accepts(0xb05,0x1c7d,1,6,22,0,false),"ordinary keyboard");
+        // M705 1.51 layout: a protected sibling must not disable MI01.
+        const string prefix="hid#vid_0b05&pid_1c7d&mi_";
+        var m705=new FuzzyHid.HidAttributes{Vendor=0xb05,Product=0x1c7d,Version=0x151};
+        var m705Event=new FuzzyHid.HidCaps{UsagePage=0xffc0,Usage=1,Input=21};
+        scan=new RogHid.Scan();
+        scan.Add(prefix+"02&col02#",m705,new FuzzyHid.HidCaps{UsagePage=1,Usage=128,Input=2},0);
+        scan.Add(path,m705,m705Event,0);
+        scan.Add(prefix+"00&col01#",m705,new FuzzyHid.HidCaps{UsagePage=1,Usage=6,Input=9,Output=2},0);
+        scan.Add(prefix+"02&col04#",default(FuzzyHid.HidAttributes),default(FuzzyHid.HidCaps),5);
+        scan.Add(prefix+"03#",m705,new FuzzyHid.HidCaps{UsagePage=1,Usage=6,Input=20},0);
+        Check(!scan.CanNotify,"no control");
+        scan.Add(prefix+"01#",m705,ctrl,0);
+        scan.Add(prefix+"00&col02#",m705,new FuzzyHid.HidCaps{UsagePage=1,Usage=6,Input=20},0);
+        scan.Add(prefix+"02&col01#",m705,new FuzzyHid.HidCaps{UsagePage=12,Usage=1,Input=4},0);
+        Check(scan.Found==8 && scan.CanNotify && scan.Output==prefix+"01#" && scan.Sensor==path,"M705 sibling access denied");
+        scan.Add(prefix+"01#",m705,ctrl,0);
+        Check(!scan.CanNotify,"duplicate control");
+        foreach(string denied in new[]{"02&col03#","01#","00&col04#","02&col05#","02&col04#"}){
+            scan=new RogHid.Scan();
+            scan.Add(prefix+"01#",m705,ctrl,0);scan.Add(path,m705,m705Event,0);
+            scan.Add(prefix+denied,m705,ctrl,denied=="02&col04#"?32:5);
+            Check(!scan.CanNotify,"only known denied sibling");
+        }
+        var signal=new RogHid.Signal();
+        signal.Observe(1000,'A',3500);signal.Tick(2000,1);signal.Tick(4000,0);
+        signal.Tick(6000000,0);
+        Check(signal.Seen==1 && signal.Missing==0 && !signal.NeedsRetry(6000000,0),"normal idle");
+        signal.Tick(6100000,2);signal.Tick(6150000,0);signal.Observe(6190000,'D',0);signal.Tick(6300000,0);
+        Check(signal.Missing==2 && signal.NeedsRetry(6300000,0) && !signal.NeedsRetry(6300000,5000000),"short taps and retry throttle");
+        signal.Observe(6400000,'A',200);Check(signal.Missing==2,"stale D not masked by A");
+        signal.Observe(6500000,'D',300);signal.Observe(6600000,'S',200);signal.Observe(6700000,'W',300);
+        Check(signal.Missing==0 && signal.Seen==15 && signal.Counts[1]==1,"per-key recovery");
         foreach(bool enabled in new[]{true,false}){
             var cmd=RogHid.Notify(enabled);
             Check(cmd.Length==65 && cmd[0]==0 && cmd[1]==81 && cmd[2]==97 && cmd[3]==(enabled?1:0),"notify");

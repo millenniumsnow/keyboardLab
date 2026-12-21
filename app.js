@@ -230,6 +230,7 @@ function feed(batch,reports=[]){
 bridge?.addEventListener('message',e=>{
   if(source!=='real')return;
   const data=e.data;
+  if(data.type==='rogSignal'){updateRogSignal(data);return}
   if(data.type.startsWith('play')){onPlay(data);return}
   if(data.type==='config'){
     if(data.syntheticHfx&&data.setup){verifyHfxSetup();return}
